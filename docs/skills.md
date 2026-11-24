@@ -69,6 +69,8 @@ run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_T
 
 选中 Skill 后，右侧内容区自动嵌入本机协作页。没有前端时直接渲染 SKILL.md。手动关闭后，当前视图的后台刷新会保持关闭；再次选中该节点可重新启动。切换节点只卸载页面。正常关闭客户端会关闭自己启动的UI进程树：POSIX 使用进程组的 SIGTERM/SIGKILL，Windows 使用系统 taskkill.exe /T /F。Windows 不提供等价的 SIGTERM 清理回调，Skill 应在每次确认保存时持久提交，不把业务保存仅放在退出处理器中。Skill页面拥有独立来源与自身前端策略，主工作台只额外允许回环HTTP frame，Office脚本来源与工作台自身脚本限制不变。
 
+页面加载及工作台切换主题时，工作台向该 iframe 的准确来源发送 `{type: "capsule:theme", theme: "light" | "dark"}`。需要跟随主题的页面可监听 `message`，核对来源为回环 HTTP 工作台及 `event.source === window.parent` 后使用该值。
+
 固定入口均通过当前 Node 可执行文件直接启动，Windows 无需 bash，fd 3 的就绪协议不变。客户端不把 .cmd/.bat 当作可直接执行的程序，也不自动拼接 shell 命令；Skill 需要其他本机工具时应声明平台依赖并自行采用安全的独立参数调用。PowerShell、路径与安装说明见[Windows 使用说明](windows.md)。
 
 图形工作台的Skill操作收在已有内容标题菜单：注册、启动/关闭、运行CLI、查看SKILL.md及本机状态。不额外占用工具栏；正常状态和提交号按需查看，异常与升级提示保留。仅CLI的Skill直接呈现说明正文。

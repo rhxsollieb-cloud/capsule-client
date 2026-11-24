@@ -11,6 +11,8 @@ const command = (view, label) => view.controlsInfo().moreItems.find((item) => it
 
 function fixture(t, respond) {
   const previous = Object.getOwnPropertyDescriptor(globalThis, "document");
+  const previousObserver = Object.getOwnPropertyDescriptor(globalThis, "MutationObserver");
+  const themeRoot = { dataset: { theme: "light" } }, themeListeners = new Set();
   const element = (tag) => {
     const value = {
       tag, children: [], listeners: {}, attributes: {}, className: "",
@@ -20,8 +22,13 @@ function fixture(t, respond) {
       contains(target) { return target === this || this.children.some((child) => child.contains(target)); },
       setAttribute(name, content) { this.attributes[name] = content; },
       addEventListener(type, listener) { (this.listeners[type] ||= []).push(listener); },
+      removeEventListener(type, listener) { this.listeners[type] = this.listeners[type]?.filter((handler) => handler !== listener) || []; },
       click() { return Promise.all((this.listeners.click || []).map((listener) => listener({ preventDefault() {} }))); },
     };
+    if (tag === "iframe") {
+      value.messages = [];
+      value.contentWindow = { postMessage: (message, origin) => value.messages.push({ message, origin }) };
+    }
     value.classList = {
       contains: (name) => value.className.split(/\s+/).includes(name),
       toggle(name, include) {
@@ -32,8 +39,21 @@ function fixture(t, respond) {
     };
     return value;
   };
-  Object.defineProperty(globalThis, "document", { value: { createElement: element }, configurable: true, writable: true });
-  t.after(() => { if (previous) Object.defineProperty(globalThis, "document", previous); else delete globalThis.document; });
+  const MutationObserver = class {
+    constructor(callback) { this.callback = callback; }
+    observe(target, { attributeFilter }) {
+      assert.equal(target, themeRoot);
+      assert.deepEqual(attributeFilter, ["data-theme"]);
+      themeListeners.add(this.callback);
+    }
+    disconnect() { themeListeners.delete(this.callback); }
+  };
+  Object.defineProperty(globalThis, "document", { value: { createElement: element, documentElement: themeRoot }, configurable: true, writable: true });
+  Object.defineProperty(globalThis, "MutationObserver", { value: MutationObserver, configurable: true });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "document", previous); else delete globalThis.document;
+    if (previousObserver) Object.defineProperty(globalThis, "MutationObserver", previousObserver); else delete globalThis.MutationObserver;
+  });
   t.mock.method(SkillView.prototype, "loadManual", async () => {});
   const calls = [], errors = [], ran = [], opened = [];
   t.mock.method(globalThis, "fetch", (_url, options) => {
@@ -43,12 +63,16 @@ function fixture(t, respond) {
   });
   const container = element("div");
   const options = { isCurrent: () => true, onError: (error) => errors.push(error), onRun: (value) => ran.push(value), onOpenEntry: (entry) => opened.push(entry), onSaved() {} };
-  return { container, options, calls, errors, ran, opened };
+  const setTheme = (theme) => {
+    themeRoot.dataset.theme = theme;
+    for (const listener of themeListeners) listener();
+  };
+  return { container, options, calls, errors, ran, opened, setTheme };
 }
 
 test("选中含前端的Skill自动启动，手动关闭后当前视图保持关闭，状态轮询保留活跃iframe与CLI入口", async (t) => {
   let status = registered;
-  const { container, options, calls, ran, opened } = fixture(t, (input) => {
+  const { container, options, calls, ran, opened, setTheme } = fixture(t, (input) => {
     if (input.action === "skill-start") status = running;
     if (input.action === "skill-stop") status = { ...registered, state: "stopped" };
     return status;
@@ -68,6 +92,11 @@ test("选中含前端的Skill自动启动，手动关闭后当前视图保持关
   const frame = view.stage.children[0];
   assert.equal(frame.tag, "iframe");
   assert.equal(frame.src, running.session.url);
+  for (const onLoad of frame.listeners.load) onLoad();
+  setTheme("dark");
+  assert.deepEqual(frame.messages, ["light", "dark"].map((theme) => ({
+    message: { type: "capsule:theme", theme }, origin: "http://127.0.0.1:12345",
+  })));
   await view.refresh(cap("工具", "new-server-commit"));
   assert.equal(view.stage.children[0], frame);
   assert.equal(view.controlsInfo().state, "clean");
@@ -75,6 +104,9 @@ test("选中含前端的Skill自动启动，手动关闭后当前视图保持关
   await command(view, "关闭协作页面").action();
   await settled();
   assert.equal(view.stage.children.includes(frame), false);
+  setTheme("light");
+  assert.equal(frame.messages.length, 2);
+  assert.equal(frame.listeners.load.length, 0);
   assert.equal(calls.filter((input) => input.action === "skill-stop").length, 1);
   view.destroy();
   await view.refresh();

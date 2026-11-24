@@ -6,6 +6,21 @@ import { withEditLease } from "./edit-lease.mjs";
 
 const states = { unregistered: "尚未注册到本机", registered: "已注册 · 未启动", starting: "正在启动", running: "协作页面运行中", stopping: "正在关闭", stopped: "协作页面已关闭", failed: "协作页面启动失败", unknown: "上次会话待核对" };
 
+function connectFrameTheme(frame, origin) {
+  const root = document.documentElement;
+  const send = () => {
+    const theme = root.dataset.theme === "dark" ? "dark" : "light";
+    frame.contentWindow?.postMessage({ type: "capsule:theme", theme }, origin);
+  };
+  const observer = new MutationObserver(send);
+  observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+  frame.addEventListener("load", send);
+  return () => {
+    observer.disconnect();
+    frame.removeEventListener("load", send);
+  };
+}
+
 export class SkillView {
   constructor(container, cap, { isCurrent, onError, onRun, onOpenEntry, onSaved, onControlsChanged }) {
     Object.assign(this, { cap, isCurrent, onError, onRun, onOpenEntry, onSaved, onControlsChanged });
@@ -18,7 +33,12 @@ export class SkillView {
     this.refresh(cap);
   }
   active() { return !this.disposed && this.isCurrent(); }
-  destroy() { this.disposed = true; this.request++; }
+  destroy() { this.disposed = true; this.request++; this.releaseFrame(); }
+  releaseFrame() {
+    this.disconnectFrameTheme?.();
+    this.disconnectFrameTheme = null;
+    this.frameUrl = null;
+  }
   async refresh(cap = this.cap) {
     this.cap = cap;
     if (!this.active() || this.busy || this.refreshing) return;
@@ -55,14 +75,16 @@ export class SkillView {
     this.message(text, Boolean(this.operationError || status.serverError || status.session?.error));
     const url = status.state === "running" && !this.foldPeer ? status.session?.url : null;
     if (url && this.frameUrl !== url) {
+      this.releaseFrame();
       const frame = node("iframe", "skill-frame");
+      this.disconnectFrameTheme = connectFrameTheme(frame, new URL(url).origin);
       frame.src = url;
       frame.title = `${this.cap.name} · 本机协作页面`;
       frame.referrerPolicy = "no-referrer";
       replace(this.stage, frame);
       this.frameUrl = url;
     } else if (!url) {
-      if (this.frameUrl) { replace(this.stage); this.frameUrl = null; }
+      if (this.frameUrl) { this.releaseFrame(); replace(this.stage); }
       this.loadManual();
     }
   }
