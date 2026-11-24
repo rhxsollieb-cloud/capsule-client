@@ -16,6 +16,14 @@ export class LibraryShell {
     this.menu = new ActionMenu(this.menuButton, { label: "知识库与工作台菜单", getItems: () => this.items(), onError });
     this.resize = new NavigationResize({ workspace: this.workspace, library: this.navigation, nativeNavigation: this.nativeNavigation });
     document.getElementById("new-cap").addEventListener("click", onCreate);
+    const refresh = document.getElementById("library-refresh");
+    refresh.addEventListener("click", async () => {
+      if (refresh.getAttribute("aria-disabled") === "true") return;
+      refresh.setAttribute("aria-disabled", "true");
+      try { await tree.refresh(); }
+      catch (error) { onError(error); }
+      finally { refresh.removeAttribute("aria-disabled"); }
+    });
     this.filter.addEventListener("compositionstart", () => { this.composing = true; });
     this.filter.addEventListener("compositionend", () => { this.composing = false; tree.setFilter(this.filter.value, { delay: 180 }); });
     this.filter.addEventListener("input", (event) => { if (!event.isComposing && !this.composing) tree.setFilter(this.filter.value, { delay: 180 }); });
@@ -90,7 +98,6 @@ export class LibraryShell {
       { label: `事件与运行${this.attention ? ` · ${this.attention} 项需关注` : ""}`, icon: "events", checked: !this.panel.element.classList.contains("hidden"), action: () => this.panel.element.classList.contains("hidden") ? this.panel.open() : this.panel.close() },
       { label: "Agent 操作入口", icon: "terminal", action: () => this.dialogs.agent() },
       { separator: true },
-      { label: "刷新知识库", icon: "refresh", action: () => this.tree.refresh() },
       { label: "连接与登录", action: () => this.onConnection ? this.onConnection() : this.connectionInfo() },
       { label: "账户与管理", icon: "info", action: () => this.onAdmin?.() },
       { label: "深色模式", checked: this.theme.isDark(), action: () => this.theme.toggle() },
@@ -140,6 +147,7 @@ export class LibraryShell {
     this.modal("工作台操作", [
       "顶部输入框直接过滤知识列表，可同时选择内容类别。⌘K / Ctrl+K 聚焦过滤，↓ 进入结果，Esc 清空并恢复原树展开状态；清空不会切换正在打开的内容。",
       "点击左上角胶囊图标切换虚拟路径、全部 cap 和类别，或访问工作台菜单。文件操作位于内容标题右侧的菜单，也可右键标题。拖动两列右边界可调整宽度，边界聚焦后用左右方向键调整。",
+      "点击知识库左下角的刷新图标，重新读取当前知识列表。",
       "内容标题左侧的知识库按钮或 ⌘B / Ctrl+B 可收起和展开知识库，目录内容列随之收起，原有展开状态会保留。输入框、菜单和对话框内保留各自快捷键。",
       "保存状态随内容显示：未保存、保存中和冲突会明确提示。只有知识库确认提交后才表示已保存。",
       "事件、运行结果、Agent 入口和主题设置在知识库菜单中。节点旁的属性按钮提供名称、简述与详述，媒体可按需浏览。",
