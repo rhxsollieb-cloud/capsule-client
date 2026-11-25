@@ -16,7 +16,15 @@ export class DocumentHeader {
     this.identity = node("div", "document-identity");
     this.mark = node("span", "document-kind");
     this.name = node("h1", "document-name", "知识库");
-    this.identity.append(this.mark, this.name);
+    this.registration = button("", () => {
+      const entry = this.model?.controls?.registration;
+      if (entry?.information) this.showInformation(entry.information.title, entry.information.values);
+      else this.execute(entry?.action);
+    }, "button secondary document-registration hidden");
+    this.registrationLabel = node("span");
+    this.registrationIcon = node("span", "document-registration-icon");
+    this.registration.append(this.registrationIcon, this.registrationLabel);
+    this.identity.append(this.mark, this.name, this.registration);
     this.status = button("", () => this.details(), "document-status hidden");
     this.status.setAttribute("aria-live", "polite");
     this.activity = new ActivityIndicator({ onOpen: (state) => this.showInformation("胶囊活动", activityPresentation(state).detail) });
@@ -28,8 +36,8 @@ export class DocumentHeader {
     this.more.append(icon("more"));
     this.more.title = "文件操作";
     this.more.setAttribute("aria-label", "文件操作");
-    const actions = node("div", "document-commands");
-    actions.append(this.activity.element, this.status, this.mode, this.save, this.more);
+    this.commands = node("div", "document-commands");
+    this.commands.append(this.activity.element, this.status, this.mode, this.save, this.more);
     this.menu = new ActionMenu(this.more, { getItems: () => this.items(), label: "文件操作", onError });
     this.identity.addEventListener("contextmenu", (event) => {
       if (!this.model?.cap) return;
@@ -43,13 +51,24 @@ export class DocumentHeader {
       if (this.model.controls.canSave) this.execute(this.model.controls.save);
     };
     document.addEventListener("keydown", this.shortcut);
-    replace(element, this.libraryToggle, this.identity, actions);
+    replace(element, this.libraryToggle, this.identity, this.commands);
     this.update(null);
   }
   execute(action) {
     if (!action) return;
     try { Promise.resolve(action()).catch(this.onError); }
     catch (error) { this.onError(error); }
+  }
+  place(sidebar, content, toolbar) {
+    const parent = sidebar || content.parentNode;
+    const before = sidebar ? sidebar.firstChild : content;
+    if (this.element.parentNode === parent) return;
+    const focused = document.activeElement;
+    this.sidebarToolbar?.remove();
+    this.sidebarToolbar = toolbar;
+    parent.insertBefore(this.element, before);
+    if (toolbar) this.element.insertBefore(toolbar, this.commands);
+    if (this.element.contains(focused)) focused.focus({ preventScroll: true });
   }
   update(model) {
     if (this.model?.contextKey !== model?.contextKey) this.menu.close({ restoreFocus: false });
@@ -59,6 +78,17 @@ export class DocumentHeader {
     this.name.textContent = model?.name || "知识库";
     this.identity.title = model ? [model.path, controls?.detail].filter(Boolean).join("\n") : "从左侧选择内容";
     replace(this.mark, icon(model?.kind || "capsule", `kind-${model?.kind || "file"}`));
+    const registration = controls?.registration;
+    this.registration.classList.toggle("hidden", !registration);
+    this.registration.disabled = Boolean(registration?.disabled);
+    this.registrationLabel.textContent = registration?.label || "";
+    this.registration.title = registration?.title || registration?.label || "";
+    this.registration.setAttribute("aria-label", registration?.label || "");
+    const registrationIcon = registration && (registration.information ? "info" : "download");
+    if (registrationIcon !== this.registrationIconKind) {
+      this.registrationIconKind = registrationIcon;
+      replace(this.registrationIcon, registrationIcon && icon(registrationIcon));
+    }
     const state = controls?.state || "clean";
     this.status.className = `document-status state-${state}${state === "clean" ? " hidden" : ""}`;
     const label = state === "dirty" ? "●" : state === "clean" ? "" : controls?.statusText || { saving: "保存中", loading: "读取中", conflict: "冲突", error: "操作失败" }[state] || "";

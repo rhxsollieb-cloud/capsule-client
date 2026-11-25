@@ -3,6 +3,8 @@ import { node, replace, shortCommit } from "./dom.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { canEdit } from "./permissions.mjs";
 import { withEditLease } from "./edit-lease.mjs";
+import { connectSkillCapsules } from "./skill-capsule-channel.mjs";
+import { SkillCapsules } from "./skill-capsules.mjs";
 
 const states = { unregistered: "尚未注册到本机", registered: "已注册 · 未启动", starting: "正在启动", running: "协作页面运行中", stopping: "正在关闭", stopped: "协作页面已关闭", failed: "协作页面启动失败", unknown: "上次会话待核对" };
 
@@ -22,8 +24,8 @@ function connectFrameTheme(frame, origin) {
 }
 
 export class SkillView {
-  constructor(container, cap, { isCurrent, onError, onRun, onOpenEntry, onSaved, onControlsChanged }) {
-    Object.assign(this, { cap, isCurrent, onError, onRun, onOpenEntry, onSaved, onControlsChanged });
+  constructor(container, cap, { isCurrent, onError, onRun, onOpenEntry, onSaved, onControlsChanged, onSidebarChanged, onCopyPath, onInspect }) {
+    Object.assign(this, { cap, isCurrent, onError, onRun, onOpenEntry, onSaved, onControlsChanged, onSidebarChanged, onCopyPath, onInspect });
     this.request = 0;
     this.wrapper = node("div", "skill-view");
     this.notice = node("p", "skill-notice hidden");
@@ -33,8 +35,44 @@ export class SkillView {
     this.refresh(cap);
   }
   active() { return !this.disposed && this.isCurrent(); }
+  hasDirty() { return this.active() && Boolean(this.frameDirty); }
+  setFrameDirty(dirty) {
+    if (Boolean(this.frameDirty) === dirty) return;
+    this.frameDirty = dirty;
+    this.notifyControls();
+  }
+  async prepareLeave(reason) {
+    if (!this.active() || !this.frameUrl) return true;
+    if (!this.frameMethods?.includes("prepare-leave")) {
+      if (this.hasDirty()) throw new Error("请先在 Skill 中保存当前修改");
+      return true;
+    }
+    const channel = this.capsuleChannel;
+    if (this.leaveRequest?.channel === channel && this.leaveRequest.reason === reason) return this.leaveRequest.result;
+    const result = channel.request("prepare-leave", { reason }).then((reply) => {
+      if (!this.active() || this.capsuleChannel !== channel) return false;
+      if (typeof reply?.allowed !== "boolean") throw new Error("Skill 未确认能否离开当前页面");
+      return reply.allowed;
+    });
+    const request = { channel, reason, result };
+    this.leaveRequest = request;
+    try { return await result; }
+    finally { if (this.leaveRequest === request) this.leaveRequest = null; }
+  }
   destroy() { this.disposed = true; this.request++; this.releaseFrame(); }
+  hideCapsules() {
+    if (!this.capsules) return;
+    this.onSidebarChanged?.(null);
+    this.wrapper.insertBefore(this.notice, this.stage);
+    this.capsules.destroy();
+    this.capsules = null;
+  }
   releaseFrame() {
+    this.frameMethods = null;
+    this.setFrameDirty(false);
+    this.hideCapsules();
+    this.capsuleChannel?.close();
+    this.capsuleChannel = null;
     this.disconnectFrameTheme?.();
     this.disconnectFrameTheme = null;
     this.frameUrl = null;
@@ -81,14 +119,46 @@ export class SkillView {
       frame.src = url;
       frame.title = `${this.cap.name} · 本机协作页面`;
       frame.referrerPolicy = "no-referrer";
-      replace(this.stage, frame);
       this.frameUrl = url;
+      const current = () => this.active() && this.capsuleChannel === channel;
+      const channel = connectSkillCapsules(frame, {
+        onDeclare: (declared, { methods, views } = {}) => {
+          if (!current()) return;
+          this.frameMethods = declared ? methods : null;
+          if (!declared) { this.hideCapsules(); this.setFrameDirty(false); }
+          else if (!this.capsules) {
+            this.capsules = new SkillCapsules(this.stage, frame, channel, { onError: this.onError, onCopyPath: this.onCopyPath,
+              onInspect: this.onInspect, methods, views, notice: this.notice });
+            this.onSidebarChanged?.(this.capsules.element, this.capsules.toolbar);
+          }
+        },
+        onState: ({ dirty, active }) => {
+          if (!current()) return;
+          this.setFrameDirty(dirty);
+          if (active !== undefined) this.capsules?.setActive(active);
+        },
+        onRefresh: () => { if (current()) this.capsules?.refresh(); },
+        onDrop: (ticket, target) => { if (current()) return this.capsules?.dropFromFrame(ticket, target); },
+      });
+      this.capsuleChannel = channel;
+      replace(this.stage, frame);
     } else if (!url) {
       if (this.frameUrl) { this.releaseFrame(); replace(this.stage); }
       this.loadManual();
     }
   }
   notifyControls() { if (this.active()) this.onControlsChanged?.(); }
+  canRegister(status) {
+    return status && ["unregistered", "registered", "stopped", "failed"].includes(status.state)
+      && !status.needsConversion && !status.serverError && (!status.registered || status.updateAvailable);
+  }
+  async togglePeer() {
+    const fold = !this.foldPeer;
+    if (fold && !await this.prepareLeave("close")) return;
+    if (!this.active() || !this.status?.peer || fold === this.foldPeer) return;
+    this.foldPeer = fold;
+    this.render(this.status);
+  }
   controlsInfo() {
     if (!this.active()) return null;
     const status = this.status;
@@ -101,14 +171,14 @@ export class SkillView {
       statusText = { "skill-register": "注册中", "skill-start": "启动中", "skill-stop": "关闭中", "convert-skill": "转换中" }[this.operation] || "处理中";
     } else if (this.messageError || status?.state === "failed") { state = "error"; statusText = status?.state === "failed" ? "启动失败" : "本机异常"; }
     else if (!status || ["starting", "stopping"].includes(status.state)) { state = "loading"; statusText = status ? states[status.state] : "读取本机状态"; }
+    else if (this.hasDirty()) { state = "dirty"; statusText = "有未保存的修改"; }
     else if (status.needsConversion || status.updateAvailable || status.state === "unknown") {
       state = "warning";
       statusText = status.needsConversion ? "待转换" : status.updateAvailable ? "有新版本" : "会话待核对";
     }
     const moreItems = [
-      !running && !status?.needsConversion && { label: status?.updateAvailable ? "注册新版本" : status?.registered ? "核对注册" : "注册到本机", icon: "download", disabled: busy || !status, action: current(() => this.perform("skill-register")) },
       status && (status.latestHasUI ?? status.hasUI) && !running && status.state !== "unknown" && !status.needsConversion && { label: "启动协作页面", icon: "play", disabled: busy, action: current(() => this.perform("skill-start")) },
-      status?.peer && { label: this.foldPeer ? "显示协作页面" : "收起协作页面", icon: this.foldPeer ? "play" : "close", action: current(() => { this.foldPeer = !this.foldPeer; this.render(status); }) },
+      status?.peer && { label: this.foldPeer ? "显示协作页面" : "收起协作页面", icon: this.foldPeer ? "play" : "close", action: current(() => this.togglePeer()) },
       !status?.peer && (running || status?.state === "unknown") && { label: status.state === "unknown" ? "核对旧会话" : "关闭协作页面", icon: "close", disabled: busy, action: current(() => this.perform("skill-stop")) },
       { label: "运行 Skill CLI", icon: "terminal", disabled: busy, action: current(() => this.onRun(this.cap)) },
       { label: "查看 SKILL.md", icon: "text", action: current(() => this.onOpenEntry("SKILL.md"), true) },
@@ -125,7 +195,14 @@ export class SkillView {
       status?.peer ? `协作页面由本机 ${status.session.ownerPort} 工作台管理` : states[status?.state] || "读取本机状态…", status?.commit && `已注册提交：${shortCommit(status.commit)}`,
       status?.registered && !status.hasUI && "此 Skill 仅使用独立 CLI。", this.messageText,
     ].filter(Boolean).join("\n");
-    return { state, statusText, detail, moreItems };
+    let registration;
+    if (this.canRegister(status)) registration = { label: status.updateAvailable ? "注册新版本" : "注册到本机", disabled: busy,
+      action: current(() => { if (this.canRegister(this.status)) return this.perform("skill-register"); }) };
+    else if (status?.registered) registration = { label: "本机注册", disabled: busy, information: { title: "本机注册", values: [
+      states[status.state], status.commit && `已注册提交：${status.commit}`,
+      status.updateAvailable && status.latestCommit && `可用提交：${status.latestCommit}`,
+    ].filter(Boolean) } };
+    return { state, statusText, detail, moreItems, registration };
   }
   async loadManual() {
     if (this.manualCommit === this.cap.commit && this.manualSurface) {
@@ -149,6 +226,10 @@ export class SkillView {
   async perform(operation) {
     if (this.busy || !this.active()) return;
     if (operation === "convert-skill" && !canEdit(this.cap)) { this.message("当前身份没有该 cap 的修改权限", true); return; }
+    if (operation === "skill-stop") {
+      try { if (!await this.prepareLeave("close") || this.busy || !this.active()) return; }
+      catch (error) { if (this.active()) this.onError(error); return; }
+    }
     this.request++;
     this.refreshing = false;
     this.refreshRequest = null;

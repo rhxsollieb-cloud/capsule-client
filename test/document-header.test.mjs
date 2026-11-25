@@ -144,6 +144,26 @@ test("Skill正常状态不显示常驻状态栏，CLI信息经现有更多菜单
   assert.equal(header.save.classList.contains("hidden"), true);
 });
 
+test("标题内的 Skill 注册入口使用当前上下文并能打开本机信息", (t) => {
+  const header = headerFixture(t);
+  let registered = 0;
+  const shown = [];
+  header.showInformation = (title, values) => shown.push({ title, values });
+  const information = { title: "本机注册", values: ["已注册提交：abcdef"] };
+  header.update(model("工具", { registration: { label: "注册到本机", action: () => { registered++; } } }));
+  assert.equal(header.registration.classList.contains("hidden"), false);
+  assert.equal(header.registrationLabel.textContent, "注册到本机");
+  header.registration.click();
+  header.update(model("工具", { registration: { label: "注册中", disabled: true, action: () => { registered++; } } }));
+  header.registration.click();
+  assert.equal(registered, 1);
+  header.update(model("工具", { registration: { label: "本机注册", information } }));
+  header.registration.click();
+  assert.deepEqual(shown, [information]);
+  header.update(model("notes.txt"));
+  assert.equal(header.registration.classList.contains("hidden"), true);
+});
+
 test("标题活动常显且可按需查看，普通保存不被编辑会话或队列提示禁用", (t) => {
   const header = headerFixture(t);
   const shown = [];

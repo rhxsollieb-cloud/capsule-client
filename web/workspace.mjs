@@ -13,8 +13,8 @@ import { ActivitySession } from "./activity.mjs";
 import { canCreate, canEdit } from "./permissions.mjs";
 
 export class Workspace {
-  constructor({ inspector, onError, onChanged, onCreate, onCopy, onRun, onUpload, onRevert }) {
-    Object.assign(this, { inspector, onError, onChanged, onCreate, onCopy, onRun, onUpload, onRevert });
+  constructor({ inspector, onError, onChanged, onCreate, onCopy, onCopyPath, onRun, onUpload, onRevert }) {
+    Object.assign(this, { inspector, onError, onChanged, onCreate, onCopy, onCopyPath, onRun, onUpload, onRevert });
     this.content = document.getElementById("content");
     this.header = new DocumentHeader(document.getElementById("document-header"), { onError });
     this.activity = new ActivitySession({ onChange: (state) => this.header.activity.update(state) });
@@ -41,7 +41,7 @@ export class Workspace {
     const selected = this.selection;
     await overviewView(this.content, onOpen, this.onCreate, () => selected === this.selection && !this.cap);
   }
-  hasDirty() { return Boolean(this.cap && (this.editor.hasDirty(this.cap.name, this.entry) || this.database?.hasDirty() || this.office?.hasDirty())); }
+  hasDirty() { return Boolean(this.cap && (this.editor.hasDirty(this.cap.name, this.entry) || this.database?.hasDirty() || this.office?.hasDirty() || this.skillView?.hasDirty())); }
   cancelTextRead() {
     this.textReading?.controller.abort();
     this.textReading = null;
@@ -52,7 +52,7 @@ export class Workspace {
     if (description) drafts.push(description);
     const office = this.cap?.name === name ? this.office : null;
     return {
-      dirty: drafts.some((draft) => draft.dirty) || Boolean(office?.hasDirty()),
+      dirty: drafts.some((draft) => draft.dirty) || Boolean(office?.hasDirty() || this.cap?.name === name && this.skillView?.hasDirty()),
       saving: drafts.some((draft) => draft.saving) || Boolean(office?.state.saving || office?.collecting),
     };
   }
@@ -102,12 +102,14 @@ export class Workspace {
     if (this.office === office) { office?.destroy(); this.office = null; }
     return true;
   }
-  async prepareNavigation() {
+  async prepareNavigation(reason) {
     const request = this.navigationRequest = (this.navigationRequest ?? 0) + 1;
     const selection = this.selection;
     const name = this.cap?.name;
     const isCurrent = () => request === this.navigationRequest && selection === this.selection && name === this.cap?.name;
     try {
+      if (this.skillView && !await this.skillView.prepareLeave(reason)) return null;
+      if (!isCurrent()) return null;
       if (!await this.leaveOffice(isCurrent) || !isCurrent()) return null;
       return { request, isCurrent };
     } catch (error) {
@@ -117,7 +119,7 @@ export class Workspace {
   }
   async changeView(operation) {
     if (!this.cap) return false;
-    const navigation = await this.prepareNavigation();
+    const navigation = await this.prepareNavigation("source");
     if (!navigation) return false;
     try {
       await operation(navigation.isCurrent);
@@ -128,12 +130,13 @@ export class Workspace {
     }
   }
   async select(item) {
-    const navigation = await this.prepareNavigation();
+    const navigation = await this.prepareNavigation("switch");
     if (!navigation) return false;
     this.editor?.close?.();
     const selected = ++this.selection;
     this.cancelTextRead();
     this.reader?.destroy(); this.reader = null;
+    this.skillView?.destroy(); this.skillView = null;
     this.item = item;
     this.database?.destroy?.();
     this.database = null;
@@ -152,9 +155,9 @@ export class Workspace {
       this.databaseTable = undefined;
       this.inspector.show(cap);
       this.inspector.context({ label: "当前 cap", values: [cap.name] });
-      this.navigation.show(cap);
       this.entry = cap.kind === "markdown" ? "README.md" : undefined;
       this.mode = cap.kind === "code" ? "skill" : cap.kind === "database" ? "database" : cap.kind === "markdown" ? "content" : directoryKinds.has(cap.kind) ? "files" : "content";
+      if (this.mode !== "skill") this.navigation.show(cap);
       this.chrome();
       await this.load();
     } catch (error) {
@@ -227,6 +230,10 @@ export class Workspace {
     this.skillView?.notifyControls();
     this.chrome();
   }
+  syncNativeNavigation(cap) {
+    if (cap.kind === "code" && this.mode !== "files" && this.mode !== "content") this.navigation?.hide?.();
+    else this.navigation?.update?.(cap);
+  }
   async load({ background = false } = {}) {
     if (!this.cap) return;
     const pending = this.textReading;
@@ -244,6 +251,10 @@ export class Workspace {
       if (background) { this.office.refresh(cap); return; }
       if (!await this.leaveOffice() || !isCurrent()) return;
     }
+    if (cap.kind === "code") {
+      this.syncNativeNavigation(cap);
+      if (!background && entry && this.mode === "content") this.navigation?.selectEntry(entry);
+    }
     this.cancelTextRead();
     this.skillView?.destroy();
     this.skillView = null;
@@ -258,6 +269,9 @@ export class Workspace {
         onRun: (current) => this.onRun(current, this.hasDirty()),
         onOpenEntry: (value) => this.openFile(value), onSaved: (saved) => this.saved(saved),
         onControlsChanged: () => { if (isCurrent()) this.chrome(); },
+        onSidebarChanged: (sidebar, toolbar) => this.header.place(sidebar, this.content, toolbar),
+        onCopyPath: this.onCopyPath,
+        onInspect: (item) => this.header.showInformation(item.name, [item.path, item.description].filter(Boolean)),
       });
       this.displayedCommit = cap.commit;
       this.chrome();
@@ -343,7 +357,7 @@ export class Workspace {
       this.entry = record.kind === "text" ? undefined : record.source.entry;
       this.detailsMode = true;
       this.mode = "content";
-      if (this.entry) this.navigation?.selectEntry(this.entry);
+      if (this.entry && this.cap.kind !== "code") this.navigation?.selectEntry(this.entry);
       this.chrome();
       await this.load();
     });
@@ -359,7 +373,7 @@ export class Workspace {
     return this.changeView(async () => {
       this.detailsMode = entry === "说明.md" && ["files", "code", "database"].includes(this.cap.kind);
       this.entry = entry; this.mode = "content";
-      this.navigation?.selectEntry(entry);
+      if (this.cap.kind !== "code") this.navigation?.selectEntry(entry);
       this.inspector.context({ label: "当前文件", values: [entry] });
       this.chrome();
       await this.load();
@@ -413,7 +427,7 @@ export class Workspace {
     this.cap = cap;
     this.editor?.updatePermissions?.(cap);
     this.inspector.show(cap);
-    this.navigation?.update(cap);
+    this.syncNativeNavigation(cap);
     this.office?.refresh(cap);
     this.skillView?.refresh(cap);
     if (this.mode === "database") this.database?.refresh(cap);
@@ -433,7 +447,7 @@ export class Workspace {
       this.editor?.updatePermissions?.(cap);
       this.reader?.updatePermissions?.(cap);
       this.inspector.show(cap);
-      this.navigation?.update(cap);
+      this.syncNativeNavigation(cap);
       this.chrome();
       if (this.office) { this.office.refresh(cap); return; }
       if (this.mode === "skill" && this.skillView) { this.skillView.refresh(cap); return; }

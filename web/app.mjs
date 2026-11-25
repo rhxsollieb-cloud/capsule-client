@@ -15,6 +15,7 @@ import { startPolling } from "./polling.mjs";
 import { Connection } from "./connection.mjs";
 import { identityChangeProof } from "./identity-transition.mjs";
 import { restoreConnectionContent, singleConnection } from "./connection-recovery.mjs";
+import { transfers } from "./capsule-transfer.mjs";
 
 fillIcons();
 const theme = initializeTheme();
@@ -90,12 +91,14 @@ const dialogs = new Dialogs({
     }
   },
 });
+const copyPath = (path) => dialogs.copyPath(path).then((copied) => { if (copied) notify("已复制路径"); });
 const create = () => { if (canCreate()) dialogs.create(tree.selected?.path || "/"); else onError(new Error("当前身份没有创建权限")); };
 const workspace = new Workspace({
   inspector,
   onError,
   onChanged: () => tree.refresh(),
   onCreate: create,
+  onCopyPath: copyPath,
   onCopy: (cap) => dialogs.copy(cap),
   onRun: (cap, dirty) => dialogs.run(cap, dirty),
   onRevert: (cap, target, dirty) => dialogs.revert(cap, target, dirty),
@@ -121,11 +124,22 @@ const tree = new KnowledgeTree(document.getElementById("tree"), {
     if (await workspace.select(item) === false) { tree.selected = workspace.item; tree.render(); }
   },
   onError,
+  onBindRow: (row, select, item) => transfers.bindExternalRow(row, select, item),
   onViewChanged: () => shell?.updateView(),
   onManage: (operation, item) => operation === "properties" ? inspector.open(item)
     : operation === "copy" ? dialogs.copy(item)
-    : operation === "copy-path" ? dialogs.copyPath(item.path).then((copied) => { if (copied) notify("已复制路径"); })
+    : operation === "copy-path" ? copyPath(item.path)
     : management.open(operation, item),
+});
+transfers.bindOuter(tree.element, {
+  onExport: (draft) => dialogs.publishCopy({
+    ...draft,
+    onPublished: (_cap, path) => {
+      if (path) notify(`已发布到 ${path}`);
+      void tree.refreshBackground();
+    },
+  }),
+  onError,
 });
 
 function applyIdentity(identity) {
@@ -140,7 +154,7 @@ function applyIdentity(identity) {
 const administration = new Administration({ onError, onIdentity: applyIdentity, getCap: () => workspace.cap });
 function hasDrafts() {
   return [...workspace.editor.drafts.values(), ...inspector.drafts.values(), ...workspace.databaseDrafts.values()].some((draft) => draft.dirty || draft.saving)
-    || workspace.office?.hasDirty() || workspace.office?.state.saving || administration.busy;
+    || workspace.hasDirty() || workspace.office?.state.saving || administration.busy;
 }
 const connection = new Connection({
   canChange: (operation, values) => {

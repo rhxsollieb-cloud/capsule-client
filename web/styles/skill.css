@@ -1,4 +1,53 @@
 .skill-view { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .skill-notice { margin: 0; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 11px; line-height: 1.7; }
 .skill-stage { display: flex; flex-direction: column; flex: 1; min-height: 0; }
-.skill-frame { display: block; width: 100%; height: 100%; min-height: 320px; border: 0; background: var(--surface); }
+.skill-stage.has-skill-capsules { --skill-sidebar-width: min(236px, 40%); position: relative; flex-direction: row; }
+.skill-frame { display: block; flex: 1; width: 100%; height: 100%; min-width: 0; min-height: 320px; border: 0; background: var(--surface); }
+.skill-capsules { display: flex; flex-direction: column; flex: 0 0 var(--skill-sidebar-width); min-width: 0; min-height: 0; border-right: 1px solid var(--border); background: var(--surface); container-type: inline-size; }
+.skill-capsules .document-header { gap: 4px; padding-inline: 4px; }
+.skill-capsules .document-identity { flex: 0 1 auto; max-width: 55%; gap: 4px; }
+.skill-capsules .document-kind { flex: 0 0 auto; }
+.skill-capsules .document-name { min-width: 0; }
+.skill-capsules .document-commands { gap: 2px; }
+.skill-capsules .activity-indicator, .skill-capsules .document-status { max-width: 46px; overflow: hidden; }
+.skill-capsules-toolbar { display: flex; align-items: center; gap: 4px; padding: 0; flex: 1 1 0; min-width: 78px; }
+.skill-capsules-filter { display: flex; flex: 1; min-width: 28px; position: relative; }
+.skill-capsules-filter .library-filter { padding-inline: 4px; }
+.skill-capsules-filter > svg { display: none; position: absolute; left: 50%; top: 50%; width: 13px; height: 13px; transform: translate(-50%, -50%); pointer-events: none; }
+.skill-capsules-toolbar .library-mark { width: 21px; height: 23px; flex-basis: 21px; }
+.skill-capsules .document-header .icon-button { width: 21px; height: 24px; flex-basis: 21px; }
+.skill-capsules .skill-notice { overflow-wrap: anywhere; }
+.skill-capsules .node-icon:is([data-icon-preset="canvas"], [data-icon-preset="code"]) { --type-color: var(--code-type); }
+.skill-capsules .node-icon:is([data-icon-preset="image"], [data-icon-preset="image-sparkles"]) { --type-color: var(--image); }
+.skill-capsules .node-icon[data-icon-preset="layers"] { --type-color: var(--database); }
+.skill-sidebar-resizer { position: absolute; z-index: 2; inset-block: 0; left: calc(var(--skill-sidebar-width) - 5px); width: 9px; cursor: col-resize; touch-action: none; outline: none; }
+.skill-sidebar-resizer::after { content: ""; position: absolute; inset-block: 0; left: 4px; width: 1px; }
+.skill-sidebar-resizer:hover::after, .skill-sidebar-resizer:focus-visible::after, .skill-sidebar-resizing .skill-sidebar-resizer::after { width: 2px; background: var(--accent); }
+.skill-sidebar-resizer:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
+.skill-sidebar-resizing, .skill-sidebar-resizing * { cursor: col-resize !important; user-select: none !important; }
+.skill-sidebar-resizing .skill-frame { pointer-events: none; }
+.skill-capsule-drop-target { outline: 2px solid var(--accent); outline-offset: -2px; }
+.skill-frame-drop { position: absolute; z-index: 1; inset: 0 0 0 var(--skill-sidebar-width); background: transparent; }
+.skill-frame-drop[hidden] { display: none; }
+
+@container (max-width: 320px) {
+  .skill-capsules .document-header .document-registration { width: 21px; padding: 2px; }
+  .skill-capsules .document-registration > span:last-child { display: none; }
+  .skill-capsules .document-kind { display: none; }
+}
+@container (max-width: 260px) {
+  .skill-capsules-filter:has(.library-filter:placeholder-shown:not(:focus)) > svg { display: block; }
+  .skill-capsules-filter .library-filter:placeholder-shown:not(:focus)::placeholder { color: transparent; }
+  .skill-capsules .document-header:has(.library-filter:focus) .document-name { max-width: 0; }
+}
+@container (max-width: 215px) {
+  .skill-capsules .document-header, .skill-capsules .document-identity, .skill-capsules-toolbar { gap: 3px; }
+  .skill-capsules-toolbar { min-width: 72px; }
+  .skill-capsules .document-header .icon-button, .skill-capsules-toolbar .library-mark { width: 19px; flex-basis: 19px; }
+  .skill-capsules .document-header .document-registration { width: 19px; }
+  .skill-capsules .document-status { max-width: 21px; }
+  .skill-capsules .activity-indicator { max-width: 22px; }
+}
+@container (max-width: 150px) {
+  .skill-capsules .document-header { overflow-x: auto; scrollbar-width: none; }
+}

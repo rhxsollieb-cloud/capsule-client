@@ -16,9 +16,14 @@ const paths = {
   markdown: "M3 5h18v14H3zM6 15V9l3 3 3-3v6M16 9v6m-2-2 2 2 2-2",
   file: "M5 3h10l4 4v14H5V3ZM14 3v5h5",
   files: "M3 6h7l2 2h9v12H3V6ZM3 6V4h7l2 2",
+  directory: "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",
   code: "m8 6-6 6 6 6M16 6l6 6-6 6M14 3l-4 18",
   database: "M21 5c0 2-4 4-9 4S3 7 3 5s4-3 9-3 9 1 9 3ZM3 5v14c0 2 4 3 9 3s9-1 9-3V5M3 12c0 2 4 3 9 3s9-1 9-3",
   image: "M3 3h18v18H3zM3 17l6-7 5 5 3-4 4 5M16 7h.01",
+  "image-sparkles": "M13 6H5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-7M3 17l5-5 4 4 3-3 5 5M18.5 2.5l.9 2.6 2.6.9-2.6.9-.9 2.6-.9-2.6-2.6-.9 2.6-.9.9-2.6Z",
+  editor: "M6 4h14a1.5 1.5 0 0 1 1.5 1.5v13A1.5 1.5 0 0 1 20 20H6a1.5 1.5 0 0 1-1.5-1.5v-13A1.5 1.5 0 0 1 6 4Zm-1.5 4h17M8 6h.01M10.5 6h.01M7.5 16.5l4-4 2.8 2.8 2.2-2.2 2 2.1M17.5 11h.01",
+  canvas: "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 9h18M9 9v12",
+  layers: "M12 3 3 8l9 5 9-5-9-5ZM3 12l9 5 9-5M3 16l9 5 9-5",
   audio: "M10 17V4l10-2v13M10 8l10-2M4 16a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM14 14a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z",
   video: "M3 5h13v14H3zM16 9l5-3v12l-5-3",
   excel: "M4 3h16v18H4zM4 9h16M4 15h16M10 3v18",
@@ -32,6 +37,10 @@ const paths = {
   info: "M12 11v6M12 7h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
 };
 
+export function isIconPreset(name) {
+  return typeof name === "string" && Object.hasOwn(paths, name);
+}
+
 export function icon(name, className = "") {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 24 24");
@@ -43,7 +52,7 @@ export function icon(name, className = "") {
   svg.setAttribute("aria-hidden", "true");
   if (className) svg.setAttribute("class", className);
   const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  path.setAttribute("d", paths[name] || paths.file);
+  path.setAttribute("d", paths[isIconPreset(name) ? name : "file"]);
   svg.append(path);
   return svg;
 }

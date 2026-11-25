@@ -1,9 +1,9 @@
-.sidebar {
+.sidebar, .skill-capsules {
   --library-refresh-size: 32px;
   --library-refresh-inset: 8px;
   position: relative;
 }
-.sidebar .tree-scroll {
+:is(.sidebar, .skill-capsules) .tree-scroll {
   padding-bottom: calc(var(--library-refresh-size) + var(--library-refresh-inset) + 8px);
   scroll-padding-bottom: calc(var(--library-refresh-size) + var(--library-refresh-inset) + 8px);
 }
@@ -36,7 +36,7 @@
 .shell-dialog-content p { margin: 10px 0; font-size: 12px; line-height: 1.8; overflow-wrap: anywhere; }
 .shell-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
 @media (pointer: coarse) {
-  .sidebar { --library-refresh-size: 44px; }
+  .sidebar, .skill-capsules { --library-refresh-size: 44px; }
   .library-header { min-height: 38px; flex-basis: 38px; }
   .library-header .icon-button, .library-filter { min-height: 30px; }
   .library-mark { width: 27px; height: 27px; flex-basis: 27px; }

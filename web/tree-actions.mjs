@@ -4,9 +4,9 @@ import { ActionMenu } from "./menu.mjs";
 import { canCreate, canEdit } from "./permissions.mjs";
 
 export class TreeActions {
-  constructor(element, { onManage, onError }) {
-    this.onManage = onManage;
-    this.menu = new ActionMenu(element, { manual: true, label: "知识节点操作", onError, getItems: () => this.items() });
+  constructor(element, { onManage, onError, label = "知识节点操作", commands }) {
+    Object.assign(this, { onManage, commands });
+    this.menu = new ActionMenu(element, { manual: true, label, onError, getItems: () => this.currentCommands?.menu || this.items() });
   }
   items() {
     const item = this.current;
@@ -21,24 +21,22 @@ export class TreeActions {
     ];
   }
   bind(row, item, mounted) {
-    const invoke = (operation) => (event) => {
+    const custom = this.commands?.(item, mounted);
+    if (this.commands && !custom?.menu.length) return;
+    const invoke = (operation, command) => (event) => {
       event.stopPropagation();
-      Promise.resolve(this.onManage(operation, { ...item })).catch(this.menu.onError);
+      Promise.resolve(custom ? command() : this.onManage(operation, { ...item })).catch(this.menu.onError);
     };
-    if (mounted && item.path) {
-      const copy = button("", invoke("copy-path"), "icon-button tree-actions tree-copy-path");
+    if (mounted && item.path && (!custom || custom.copyPath)) {
+      const copy = button("", invoke("copy-path", custom?.copyPath), "icon-button tree-actions tree-copy-path");
       copy.append(icon("copy"));
       copy.title = "复制路径";
       copy.setAttribute("aria-label", copy.title);
       row.append(copy);
     }
-    const properties = button("", invoke("properties"), "icon-button tree-actions tree-properties");
-    properties.append(icon("info"));
-    properties.title = `${item.name} · 属性`;
-    properties.setAttribute("aria-label", properties.title);
     const more = button("", (event) => {
       event.stopPropagation();
-      this.open(item, mounted, more);
+      this.open(item, mounted, custom, more);
     }, "icon-button tree-actions");
     more.append(icon("more"));
     more.title = `${item.name} · 节点操作`;
@@ -50,17 +48,25 @@ export class TreeActions {
       if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
       event.preventDefault();
       event.stopPropagation();
-      this.open(item, mounted, more);
+      this.open(item, mounted, custom, more);
     });
     row.addEventListener("contextmenu", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.open(item, mounted, more, event.clientX, event.clientY);
+      this.open(item, mounted, custom, more, event.clientX, event.clientY);
     });
-    row.append(properties, more);
+    if (!custom || custom.properties) {
+      const properties = button("", invoke("properties", custom?.properties), "icon-button tree-actions tree-properties");
+      properties.append(icon("info"));
+      properties.title = `${item.name} · 属性`;
+      properties.setAttribute("aria-label", properties.title);
+      row.append(properties);
+    }
+    row.append(more);
   }
-  open(item, mounted, anchor, x, y) {
+  open(item, mounted, custom, anchor, x, y) {
     this.current = { ...item, path: mounted ? item.path : undefined };
+    this.currentCommands = custom;
     this.menu.open({ anchor, x, y });
   }
   close() { this.menu.close({ restoreFocus: false }); }

@@ -1,6 +1,7 @@
 import { button, kindLabels, node } from "./dom.mjs";
 import { ActionMenu } from "./menu.mjs";
 import { NavigationResize } from "./navigation-resize.mjs";
+import { bindTreeRefresh, TreeFilter, treeViewItems } from "./tree-toolbar.mjs";
 
 export class LibraryShell {
   constructor({ tree, panel, dialogs, theme, onCreate, onReconnect, onConnection, onAdmin, onError }) {
@@ -8,7 +9,7 @@ export class LibraryShell {
     this.menuButton = document.getElementById("library-menu");
     this.connection = document.getElementById("connection");
     this.badge = document.getElementById("event-badge");
-    this.filter = document.getElementById("library-filter");
+    this.filter = new TreeFilter(document.getElementById("library-filter"), tree);
     this.workspace = document.querySelector(".workspace");
     this.navigation = document.getElementById("knowledge-navigation");
     this.nativeNavigation = document.getElementById("native-navigation");
@@ -16,22 +17,7 @@ export class LibraryShell {
     this.menu = new ActionMenu(this.menuButton, { label: "知识库与工作台菜单", getItems: () => this.items(), onError });
     this.resize = new NavigationResize({ workspace: this.workspace, library: this.navigation, nativeNavigation: this.nativeNavigation });
     document.getElementById("new-cap").addEventListener("click", onCreate);
-    const refresh = document.getElementById("library-refresh");
-    refresh.addEventListener("click", async () => {
-      if (refresh.getAttribute("aria-disabled") === "true") return;
-      refresh.setAttribute("aria-disabled", "true");
-      try { await tree.refresh(); }
-      catch (error) { onError(error); }
-      finally { refresh.removeAttribute("aria-disabled"); }
-    });
-    this.filter.addEventListener("compositionstart", () => { this.composing = true; });
-    this.filter.addEventListener("compositionend", () => { this.composing = false; tree.setFilter(this.filter.value, { delay: 180 }); });
-    this.filter.addEventListener("input", (event) => { if (!event.isComposing && !this.composing) tree.setFilter(this.filter.value, { delay: 180 }); });
-    this.filter.addEventListener("keydown", (event) => {
-      if (event.isComposing) return;
-      if (event.key === "Escape" && this.filter.value) { event.preventDefault(); this.filter.value = ""; tree.setFilter(""); }
-      if (event.key === "ArrowDown") { const first = this.tree.element.querySelector(".tree-select"); if (first) { event.preventDefault(); first.focus(); } }
-    });
+    bindTreeRefresh(document.getElementById("library-refresh"), tree, onError);
     this.libraryToggle.addEventListener("click", () => this.setCollapsed(!this.collapsed));
     this.connection.addEventListener("click", onReconnect);
     document.addEventListener("keydown", (event) => this.keydown(event));
@@ -71,23 +57,14 @@ export class LibraryShell {
   }
   updateView() {
     const title = this.tree.kind ? kindLabels[this.tree.kind] : this.tree.mode === "all" ? "全部 cap" : "知识库";
-    this.filter.placeholder = `过滤${title}`;
-    this.filter.setAttribute("aria-label", `过滤${title}名称或简介`);
-    this.filter.title = `${title} · 按名称或简介过滤 · ⌘K / Ctrl+K`;
-    if (!this.composing && this.filter.value.trim() !== this.tree.query) this.filter.value = this.tree.query;
+    this.filter.update(title);
   }
   focusFilter() {
     if (this.collapsed) this.setCollapsed(false);
     this.filter.focus();
-    this.filter.select();
   }
   views() {
-    return [
-      { label: "按虚拟路径浏览", icon: "branch", checked: this.tree.mode === "tree", action: () => this.tree.setMode("tree") },
-      { label: "全部 cap", icon: "library", checked: this.tree.mode === "all" && !this.tree.kind, action: () => this.tree.setKind("") },
-      { separator: true },
-      ...Object.entries(kindLabels).map(([kind, label]) => ({ label, icon: kind, checked: this.tree.mode === "all" && this.tree.kind === kind, action: () => this.tree.setKind(kind) })),
-    ];
+    return treeViewItems(this.tree, "全部 cap", Object.entries(kindLabels).map(([kind, label]) => ({ kind, label })));
   }
   items() {
     return [

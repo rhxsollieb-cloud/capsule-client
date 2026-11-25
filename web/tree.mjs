@@ -2,15 +2,21 @@ import { action } from "./api.mjs";
 import { button, node, replace } from "./dom.mjs";
 import { icon } from "./icons.mjs";
 import { TreeActions } from "./tree-actions.mjs";
-import { refreshTreeBackground } from "./tree-refresh.mjs";
+import { redrawTree, refreshTreeBackground } from "./tree-refresh.mjs";
+
+const sameItem = (item, selected) => item === selected || Boolean(item && selected?.name === item.name && (!item.path || selected.path === item.path));
 
 export class KnowledgeTree {
-  constructor(element, { onSelect, onError, onEmpty, onViewChanged, onManage }) {
+  constructor(element, { onSelect, onRequestSelect, onError, onEmpty, onViewChanged, onManage, nodeActions, onBindRow, iconForItem, request = action }) {
     this.element = element;
     this.onSelect = onSelect;
+    this.onRequestSelect = onRequestSelect;
     this.onError = onError;
     this.onEmpty = onEmpty;
     this.onViewChanged = onViewChanged;
+    this.onBindRow = onBindRow;
+    this.iconForItem = iconForItem;
+    this.requestData = request;
     this.mode = "tree";
     this.query = "";
     this.kind = "";
@@ -19,8 +25,15 @@ export class KnowledgeTree {
     this.items = [];
     this.nextOffset = null;
     this.request = 0;
-    if (onManage) this.actions = new TreeActions(element, { onManage, onError });
-    this.element.addEventListener("keydown", (event) => this.keyboard(event));
+    if (onManage || nodeActions) this.actions = new TreeActions(element, { onManage, onError, ...nodeActions });
+    this.handleKeydown = (event) => this.keyboard(event);
+    this.element.addEventListener("keydown", this.handleKeydown);
+  }
+  destroy() {
+    this.request++;
+    clearTimeout(this.filterTimer);
+    this.element.removeEventListener("keydown", this.handleKeydown);
+    this.actions?.menu.destroy();
   }
   async setMode(mode) {
     this.mode = mode;
@@ -69,7 +82,7 @@ export class KnowledgeTree {
       this.nextOffset = result.nextOffset;
       this.total = result.total;
       const expandedPaths = this.isTreeView() ? [...this.expanded.keys()] : [];
-      const children = await Promise.allSettled(expandedPaths.map((path) => this.fetchRange((offset) => action("ls", { path, limit: 50, offset }), restorePages?.children.get(path) || 0, request)));
+      const children = await Promise.allSettled(expandedPaths.map((path) => this.fetchRange((offset) => this.fetchChildren(path, offset), restorePages?.children.get(path) || 0, request)));
       if (request !== this.request) return;
       children.forEach((child, index) => {
         const path = expandedPaths[index];
@@ -77,7 +90,7 @@ export class KnowledgeTree {
         if (child.status === "fulfilled") this.expanded.set(path, child.value);
         else this.expanded.delete(path);
       });
-      this.render();
+      redrawTree(this);
       if (this.restoreScroll !== undefined) { this.element.scrollTop = this.restoreScroll; this.restoreScroll = undefined; }
       if (this.restorePages === restorePages) this.restorePages = undefined;
       this.onEmpty?.(result.total === 0);
@@ -89,11 +102,12 @@ export class KnowledgeTree {
       if (this.loadingRequest === request) this.loadingRequest = undefined;
     }
   }
-  refreshBackground() { return refreshTreeBackground(this); }
+  refreshBackground(options) { return refreshTreeBackground(this, options); }
+  fetchChildren(path, offset) { return this.requestData("ls", { path, limit: 50, offset }); }
   fetchPage(offset) {
     return this.isTreeView()
-      ? action("ls", { path: "/", limit: 50, offset })
-      : action("list", { query: this.query || undefined, kind: this.kind || undefined, limit: 50, offset });
+      ? this.fetchChildren("/", offset)
+      : this.requestData("list", { query: this.query || undefined, kind: this.kind || undefined, limit: 50, offset });
   }
   async fetchRange(fetchPage, count, request) {
     let result = await fetchPage(0);
@@ -116,7 +130,7 @@ export class KnowledgeTree {
       this.items.push(...result.items);
       this.nextOffset = result.nextOffset;
       this.total = result.total;
-      this.render();
+      redrawTree(this);
     } catch (error) { if (request === this.request) this.onError(error); }
     finally { if (this.moreLoading === request) this.moreLoading = undefined; }
   }
@@ -124,22 +138,22 @@ export class KnowledgeTree {
     if (!this.isTreeView()) return;
     if (this.expanded.has(item.path)) {
       this.expanded.delete(item.path);
-      this.render();
+      redrawTree(this);
       return;
     }
     const request = this.request;
     const loading = { loading: true };
     this.expanded.set(item.path, loading);
-    this.render();
+    redrawTree(this);
     try {
-      const result = await action("ls", { path: item.path, limit: 50 });
+      const result = await this.fetchChildren(item.path);
       if (request !== this.request || this.expanded.get(item.path) !== loading) return;
       this.expanded.set(item.path, result);
-      this.render();
+      redrawTree(this);
     } catch (error) {
       if (request !== this.request || this.expanded.get(item.path) !== loading) return;
       this.expanded.delete(item.path);
-      this.render();
+      redrawTree(this);
       this.onError(error);
     }
   }
@@ -150,18 +164,63 @@ export class KnowledgeTree {
     this.pendingChildren.add(item.path);
     const request = this.request;
     try {
-      const result = await action("ls", { path: item.path, limit: 50, offset: previous.nextOffset });
+      const result = await this.fetchChildren(item.path, previous.nextOffset);
       if (request !== this.request || this.expanded.get(item.path) !== previous) return;
       this.expanded.set(item.path, { ...result, items: [...previous.items, ...result.items] });
-      this.render();
+      redrawTree(this);
     } catch (error) { if (request === this.request) this.onError(error); }
     finally { this.pendingChildren.delete(item.path); }
   }
-  choose(item) {
-    if (this.filterSnapshot && item.name !== this.filterSnapshot.selected?.name) this.filterSnapshot.selectionChanged = true;
+  setSelected(item, { render = true } = {}) {
+    if (this.filterSnapshot && !sameItem(item, this.filterSnapshot.selected)) this.filterSnapshot.selectionChanged = true;
     this.selected = item;
-    this.render();
-    return this.onSelect(item);
+    if (render) redrawTree(this);
+  }
+  paintSelection({ retainUntilVisible = false } = {}) {
+    const path = this.selected?.path || this.selected?.name;
+    const row = path && [...this.element.querySelectorAll(".tree-row")].find((candidate) =>
+      candidate.dataset.path === path);
+    if (retainUntilVisible && path && !row) return false;
+    for (const current of this.element.querySelectorAll(".tree-row.selected")) {
+      if (current !== row) current.classList.remove("selected");
+    }
+    if (row) row.classList.add("selected");
+    return Boolean(row);
+  }
+  choose(item) {
+    if (this.onRequestSelect) return this.onRequestSelect(item);
+    this.setSelected(item, { render: false });
+    if (item.selectable === false && item.hasChildren && this.isTreeView()) return this.toggle(item);
+    redrawTree(this);
+    if (item.selectable !== false) return this.onSelect(item);
+  }
+  async revealSelected({ render = true } = {}) {
+    const selected = this.selected, request = this.request, root = this.items;
+    if (!selected?.path || !this.isTreeView()) return false;
+    const visited = new Map(), revealed = new Map();
+    const current = () => request === this.request && root === this.items
+      && sameItem(selected, this.selected) && this.isTreeView()
+      && [...visited].every(([path, page]) => this.expanded.get(path) === page);
+    let items = root;
+    while (!items.some((item) => item.path === selected.path)) {
+      const parent = items.find(({ path, hasChildren }) => hasChildren && path
+        && (path === "/" || selected.path.startsWith(`${path}/`)));
+      if (!parent || visited.has(parent.path)) break;
+      let page = this.expanded.get(parent.path);
+      visited.set(parent.path, page);
+      if (page?.loading) break;
+      if (!page) {
+        try { page = await this.fetchChildren(parent.path); }
+        catch (error) { if (current()) this.onError(error); break; }
+        if (!current()) return false;
+        revealed.set(parent.path, page);
+      }
+      items = page.items || [];
+    }
+    if (!revealed.size || !current()) return false;
+    for (const [path, page] of revealed) this.expanded.set(path, page);
+    if (render) redrawTree(this);
+    return true;
   }
   async chooseFromOverview(item) {
     const visible = [...this.items, ...[...this.expanded.values()].flatMap((page) => page.items || [])].find((candidate) => candidate.name === item.name);
@@ -174,12 +233,11 @@ export class KnowledgeTree {
   row(item, depth) {
     const treeView = this.isTreeView();
     const container = node("div", "tree-node");
-    const selected = this.selected?.name === item.name &&
-      (!treeView || this.selected.path === item.path);
+    const selected = sameItem(item, this.selected);
     const row = node("div", `tree-row${selected ? " selected" : ""}`);
     row.dataset.depth = String(Math.min(depth, 12));
     row.dataset.path = item.path || item.name;
-    row.title = item.description || item.name;
+    row.title = [item.name, item.path, item.description].filter(Boolean).join("\n");
     const toggle = button("", (event) => {
       event.stopPropagation();
       this.toggle(item);
@@ -194,9 +252,14 @@ export class KnowledgeTree {
       if (event.key === "ArrowRight" && item.hasChildren && !this.expanded.has(item.path)) { event.preventDefault(); this.toggle(item); }
       if (event.key === "ArrowLeft" && this.expanded.has(item.path)) { event.preventDefault(); this.toggle(item); }
     });
-    select.append(icon(item.kind, `node-icon kind-${item.kind}`), node("span", "node-label", item.name));
+    if (!treeView && item.path) select.setAttribute("aria-description", item.path);
+    const preset = this.iconForItem?.(item);
+    const glyph = icon(preset ?? item.kind, `node-icon kind-${item.kind}`);
+    if (preset) glyph.setAttribute("data-icon-preset", preset);
+    select.append(glyph, node("span", "node-label", item.name));
     row.append(toggle, select);
     this.actions?.bind(row, item, treeView);
+    this.onBindRow?.(row, select, item);
     container.append(row);
     const children = treeView && this.expanded.get(item.path);
     if (children?.loading) container.append(node("div", "tree-message muted", "正在加载…"));

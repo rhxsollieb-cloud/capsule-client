@@ -71,9 +71,36 @@ run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_T
 
 页面加载及工作台切换主题时，工作台向该 iframe 的准确来源发送 `{type: "capsule:theme", theme: "light" | "dark"}`。需要跟随主题的页面可监听 `message`，核对来源为回环 HTTP 工作台及 `event.source === window.parent` 后使用该值。
 
+## Skill 内部胶囊
+
+打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。内部创建和编辑写入 Skill 的本机状态，适用该 Skill 自身的版本和保存规则。
+
+iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`。选择启用的 Skill 在核对来源和窗口后返回 `{type:"capsule:internal:declare",version:1,methods:[...]}`。声明随页面关闭或重载失效。双方使用 `{type:"capsule:internal:request",id,method,params}` 与 `{type:"capsule:internal:response",id,result}` 交换数据，失败用 `error` 字符串替代 `result`。`capsule:internal:refresh` 通知目录变化。
+
+声明 `list` 的 Skill 可同时提供 `views:[{kind,label,icon?}]`。工作台在内部胶囊的视图菜单显示这些选项，选择后将对应的 `kind` 传给 `list`。可选的 `icon` 接受工作台内置图标名称，例如 `canvas`、`image`、`code`、`layers`，同时用于菜单项和同类型节点。省略或传入未知值时沿用该类型的默认图标。
+
+内部节点也可提供 `icon`，例如 `image-sparkles` 或 `directory`。节点优先使用自己声明的有效预设，其次使用同类型视图的预设，最后使用 `kind` 的默认图标。视图菜单仍使用视图声明的图标。
+
+| 方法 | 输入与结果 |
+| --- | --- |
+| `ls` / `list` | `ls` 接受 `path`，`list` 接受 `query`、`kind`。两者接受 `offset`、`limit`，返回 `items`、`total`、`nextOffset`。节点包含 `id`、`name`、`path`、`kind`、`description` 和 `hasChildren`，可声明 `icon`、`selectable`、`draggable`、`exportable`。自定义 `kind` 可继续使用通用文件图标。 |
+| `open` / `create` / `move` | `open` 接受选中的节点描述。`create` 接受 `{target}`，由 Skill 提供实际创建交互。`move` 接受 `{item,target}`，在同一个 Skill 内操作。`open` 和 `move` 可返回 `{item}`，供工作台同步选中位置。 |
+| `action` | 可选。节点声明 `actions:[{id,label}]` 后，工作台把 `{item,actionId}` 交给 Skill 处理。 |
+| `drop-target` / `place` | 可选。拖到协作页面时，宿主交给 Skill iframe 内的落点坐标。`drop-target({point})` 把它转换为 `import` 的目标，返回空值时结束拖放。`place({item,point})` 用现有内部节点完成放置。 |
+| `accept` | 可选。`accept({source,target})` 在下载前检查已核对版本的来源。单原件的 `source` 可包含 `filename`、`mime` 和 `size`。返回 `{accepted,reason?}`，`reason` 可显示在工作台。 |
+| `import` | 接受 `{source,file,target}`。`source` 含名称、类别、简介和提交。`file` 是工作台从该版本读取的 `File`，文件集合和数据库提供来源描述。Skill 决定导入、转换或拒绝。 |
+| `export` | 接受 `{item}`，返回 `{name,kind,description,file}`。Skill 将自定义节点转换为标准胶囊可收录的单原件或 Markdown 正文。工作台打开「发布副本」表单，用户提交后才新建外层胶囊。 |
+| `prepare-leave` | 可选。工作台在切换节点、打开源码或关闭页面时传入 `{reason}`，值为 `switch`、`source` 或 `close`。Skill 返回 `{allowed}`，可要求用户先在页面内保存或放弃草稿。 |
+
+声明后，Skill 可发送 `{type:"capsule:internal:state",dirty,active?}` 同步未保存状态和当前节点。`dirty` 为布尔值。`active` 可传节点描述或 `null`，省略时保留原选中项。
+
+工作台通过一次性票据和当前登录身份读取外层来源，把原件和来源版本交给 Skill。协作页也可读取拖拽数据的 `application/x-capsule-external` 并发送 `{type:"capsule:internal:drop",ticket,target}` 自行提交落点。内部行拖入自家页面时，`application/x-capsule-internal-node` 提供节点标识，Skill 负责落点和后续操作。跨内外边界交接副本，原胶囊继续由其所在层管理。
+
+## 启动和状态
+
 固定入口均通过当前 Node 可执行文件直接启动，Windows 无需 bash，fd 3 的就绪协议不变。客户端不把 .cmd/.bat 当作可直接执行的程序，也不自动拼接 shell 命令；Skill 需要其他本机工具时应声明平台依赖并自行采用安全的独立参数调用。PowerShell、路径与安装说明见[Windows 使用说明](windows.md)。
 
-图形工作台的Skill操作收在已有内容标题菜单：注册、启动/关闭、运行CLI、查看SKILL.md及本机状态。不额外占用工具栏；正常状态和提交号按需查看，异常与升级提示保留。仅CLI的Skill直接呈现说明正文。
+图形工作台在 Skill 标题旁显示本机注册入口。可在此注册和查看已登记版本。启动或关闭、运行 CLI、查看 SKILL.md 等操作沿用标题菜单。仅有 CLI 的 Skill 直接呈现说明正文。
 
 ## 共享状态与升级
 

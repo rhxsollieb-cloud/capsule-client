@@ -4,6 +4,7 @@ import { capsuleEntry } from "./markdown-paths.mjs";
 import { canCreate, canEdit } from "./permissions.mjs";
 import { editLease, leaseMessage, withEditLease } from "./edit-lease.mjs";
 import { copyDialog } from "./copy-dialog.mjs";
+import { publishCopyDialog } from "./publish-dialog.mjs";
 
 export class Dialogs {
   constructor({ onCreated, onError, onRun, onRevert }) {
@@ -28,6 +29,7 @@ export class Dialogs {
   }
   show() { this.element.showModal(); }
   copy(item) { return copyDialog(this, item); }
+  publishCopy(draft) { return publishCopyDialog(this, draft); }
   async copyPath(path) {
     try {
       await navigator.clipboard.writeText(path);
@@ -123,9 +125,7 @@ export class Dialogs {
     kind.addEventListener("change", update);
     original.addEventListener("change", () => {
       const file = original.files[0];
-      if (!file || name.value) return;
-      name.value = file.name;
-      kind.value = fileKind(file.name);
+      if (file && !name.value) { name.value = file.name; kind.value = fileKind(file.name); }
       update();
     });
     view.fields.append(formField("名称 · 全库唯一", name), formField("类别", kind), formField("简介", description), formField("挂载到虚拟路径", path), entryField, fileField);
@@ -134,21 +134,18 @@ export class Dialogs {
     view.actions.append(submit);
     view.form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      if (submit.disabled) return;
+      if (submit.disabled || !canCreate()) return;
       submit.disabled = true;
       view.error.textContent = "";
       let cap;
-      let mountedPath;
       try {
-        cap = await action("create", {
-          name: name.value.trim(), kind: kind.value, description: description.value,
-        });
-        if (original.files[0] && !directoryKinds.has(kind.value)) {
+        const file = directoryKinds.has(kind.value) ? undefined : original.files[0];
+        cap = await action("create", { name: name.value.trim(), kind: kind.value, description: description.value });
+        if (file) {
           submit.textContent = "上传原件…";
-          cap = await upload(cap.name, undefined, original.files[0], cap.token);
+          cap = await upload(cap.name, kind.value === "markdown" ? "README.md" : undefined, file, cap.token);
         }
-        const parentPath = path.value.trim().replace(/\/+$/, "");
-        mountedPath = `${parentPath}/${cap.name}`;
+        const mountedPath = `${path.value.trim().replace(/\/+$/u, "")}/${cap.name}`;
         await action("mount", { name: cap.name, path: mountedPath });
         this.element.close();
         this.onCreated(cap, mountedPath);
