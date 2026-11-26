@@ -12,14 +12,14 @@ export async function accessPage(context) {
       const record = await action("cap-access", { name: name.control.value.trim() });
       if (!context.current() || request !== current) return;
       const permission = input("非管理员权限", record.permission, {
-        options: { edit: "可读取和编辑", read: "仅可读取（可复制为新 cap 编辑）", none: "不可访问" },
+        options: { edit: "可读取和编辑", read: "创建者可编辑，其他员工只读", none: "仅管理员可访问" },
       });
       replace(output, section(record.name,
-        node("p", "property-note", `权限修订 ${record.revision}。管理员始终拥有全部权限；此设置统一应用于所有普通员工及该 cap 的全部挂载。`),
+        node("p", "property-note", `权限修订 ${record.revision}。该 cap 的全部挂载共用此设置。只读员工可以复制为新 cap 后编辑。`),
         form([permission.field], "保存 cap 权限", () => context.perform("cap-access", {
           name: record.name, revision: record.revision, permission: permission.control.value,
         }, load)),
-        node("p", "property-note", "新建与复制的 cap 默认为可读取和编辑。权限不随内容回撤恢复，不继承虚拟父目录；不设置逐员工例外。")));
+        node("p", "property-note", "新建与复制的 cap 默认为可读取和编辑。权限独立于内容版本和虚拟父目录。")));
     } catch (error) { if (context.current() && request === current) context.error(error); }
   };
   replace(context.body, section("胶囊权限", form([name.field], "读取 cap 权限", load)), output);

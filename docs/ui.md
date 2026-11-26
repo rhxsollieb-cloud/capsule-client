@@ -15,7 +15,7 @@ CAPSULE_UI_PORT控制本机监听端口。CAPSULE_UI_UPLOAD_BYTES控制单次原
 
 知识库cube菜单的“连接与登录”按需打开账户切换、修改密码及退出入口；“账户与管理”打开当前身份、员工登录名/显示名称/重设密码、兼容长期凭据、当前cap三档权限、审计和备份弹窗，不增加常驻栏。管理员操作复用CLI的src/operations/admin.mjs。兼容长期凭据仅在签发时展示，关闭或切页清除DOM，不进入/ui/session、localStorage或登录配置；普通Agent直接使用相同账户密码经CLI登录，不额外签发令牌。详见[员工身份](../../capsule-server/docs/access.md)与[备份恢复](../../capsule-server/docs/backups.md)。
 
-账户只分管理员admin和普通员工editor。管理员为每个cap统一设置所有非管理员的edit（读写）、read（只读）或none（不可访问），新建与复制的cap默认edit；不设置逐员工例外。三档表单通过cap-access复用CLI接口，修改携权限revision，不使用正文token，不受内容回撤影响。管理员始终拥有全部权限。
+账户只分管理员admin和普通员工editor。管理员为每个cap设置edit（普通员工可读写）、read（创建者可读写，其他普通员工只读）或none（仅管理员可访问）。新建与复制的cap默认edit。三档表单通过cap-access复用CLI接口，修改携权限revision，内容回撤保留当前权限。管理员始终拥有全部权限。
 
 切换连接、其他账户、退出或改密前先处理未保存正文、表格、属性及Office修改；有草稿时界面拒绝切换。同一服务器、同一用户重新登录可保留草稿，另以稳定ID核对，防止用户名被复用。外部CLI切换同一配置后，旧页面隐藏原内容并提示重新登录原账户处理草稿，不将其带给新账户；普通网络错误不视为换人。身份变更还会停止本机管理的Skill并重建会话。具体规则见登录说明。
 

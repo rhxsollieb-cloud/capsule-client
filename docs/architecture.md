@@ -31,7 +31,7 @@ src/database/从SQLite自身读取表结构，适配带主键的业务行操作�
 
 src/cache/content.mjs和content-store.mjs维护独立的轻量原件缓存，服务Office解析与本机媒体桥接；不为单文件读取下载整个Git历史。每次用当前凭据条件重验ETag，权限不缓存，登记和LRU位于client.sqlite，字节仅放content-cache/。web/polling.mjs管理纯查询可见性，web/api.mjs只合并进行中的只读请求。具体容量、回收及查询频率唯一维护于[原件缓存与流量](content-cache.md)。
 
-src/operations/admin.mjs维护员工登录设置、兼容凭据、cap非管理员三档权限、审计和备份协议，CLI的admin能力组与src/ui/actions.mjs共用，不建立独立权限实现。web/admin.mjs负责弹窗生命周期，admin-users/admin-backups/admin-common各自负责面板；web/permissions.mjs从me及cap权限投影控制交互。账户分admin/editor；cap统一非管理员read/edit/none，新cap默认edit，不逐员工授权，最终始终由服务端判断。兼容长期凭据只在签发时展示；本地原件、缓存和运行记录仍由既有模块管理，账户、密码哈希、会话、保护、审计与备份登记均在服务端顶层SQLite。详见[员工身份](../../capsule-server/docs/access.md)和[备份恢复](../../capsule-server/docs/backups.md)。
+src/operations/admin.mjs维护员工登录设置、兼容凭据、cap三档权限、审计和备份协议，CLI的admin能力组与src/ui/actions.mjs共用。web/admin.mjs负责弹窗生命周期，admin-users/admin-backups/admin-common各自负责面板。服务端根据read/edit/none档位和创建者身份计算有效权限，新cap默认edit。web/permissions.mjs读取me及cap权限投影，以控制交互。兼容长期凭据只在签发时展示。本地原件、缓存和运行记录仍由既有模块管理，账户、密码哈希、会话、保护、审计与备份登记均在服务端顶层SQLite。详见[员工身份](../../capsule-server/docs/access.md)和[备份恢复](../../capsule-server/docs/backups.md)。
 
 同步在持锁后取得提交及元数据，校验本地对象，必要时下载bundle，核对checkout后发布缓存记录。单文件仓库树只有该文件，目录仓库树就是原生内容；客户端缓存不按虚拟路径搬动。
 

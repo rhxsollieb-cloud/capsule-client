@@ -33,7 +33,7 @@
 
 员工、密码哈希、登录会话与兼容长期凭据摘要、cap非管理员三档权限、审计和备份登记都在服务端顶层SQLite，由access_*及backup_records维护，不增加cap内部登记或Git字段。人和Agent都通过连接页或CLI login使用同一用户名密码登录，默认共享本机配置的12小时会话及权限；Agent非交互从--password-file文件或-读取密码，不传明文argv。先用me核对实际身份，身份保存与切换见[登录说明](login.md)。
 
-账户分admin和普通员工editor。admin管理全库；cap统一为全部非管理员设置read/edit/none，新cap默认edit。不逐员工授权。所有挂载共用同一cap权限，不继承父节点，同名重建不继承旧规则，内容回撤也不改变权限。只读可下载并复制，副本有独立数据和Git、默认读写；无访问隐藏源cap并拒绝读取、下载与复制。响应permissions是当前主体能力投影，不能由客户端自行授予。精确规则及备份见[管理说明](../../capsule-server/docs/access.md)和[备份恢复](../../capsule-server/docs/backups.md)。
+账户分admin和普通员工editor。admin管理全库并为每个cap设置read/edit/none，新cap默认edit。read档下，创建者可编辑，其他普通员工可读取、下载和复制。none档仅管理员可访问。所有挂载共用同一cap权限，权限与父节点及内容版本独立。同名重建采用新cap的权限。副本有独立数据和Git，默认读写。服务端响应的permissions表示当前主体能力。精确规则及备份见[管理说明](../../capsule-server/docs/access.md)和[备份恢复](../../capsule-server/docs/backups.md)。
 
 当前stat的公开记录示意如下，commit/token的示意文字不能直接用于请求；非code不带runtime。虚拟位置、详述全文和本机运行状态均按需另查，不堆进每条概要。
 
