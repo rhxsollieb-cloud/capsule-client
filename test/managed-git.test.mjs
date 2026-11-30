@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
-import { devNull, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { git, gitResult } from "../src/system/process.mjs";
@@ -36,7 +36,7 @@ test("受管 Git 以指定仓库为准，隔离宿主 Git 配置并固定钩子�
   assert.notEqual((await gitResult(["rev-parse", "--git-dir"], scratch, { check: false })).exitCode, 0);
   assert.equal((await gitResult(["config", "--get", "capsule.marker"], repository, { check: false })).exitCode, 1);
   assert.equal(await git(["config", "--local", "--get", "core.hooksPath"], repository), "employee-hooks");
-  assert.equal(await git(["config", "--get", "core.hooksPath"], repository), devNull);
-  assert.equal(await git(["config", "--get", "core.attributesFile"], repository), devNull);
+  assert.equal(await git(["config", "--get", "core.hooksPath"], repository), "/dev/null");
+  assert.equal(await git(["config", "--get", "core.attributesFile"], repository), "/dev/null");
   assert.equal(await git(["config", "--get", "core.fsmonitor"], repository), "false");
 });

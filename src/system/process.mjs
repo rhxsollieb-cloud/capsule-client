@@ -1,6 +1,8 @@
 import childProcess from "node:child_process";
-import { devNull } from "node:os";
 import { dirname, resolve } from "node:path";
+
+// Git for Windows translates this spelling to its native null device.
+const gitNull = "/dev/null";
 
 export function execute(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -56,8 +58,8 @@ export function gitResult(args, cwd = process.cwd(), { check = true } = {}) {
   return execute("git", [
     "-c", "maintenance.auto=false", "-c", "maintenance.autoDetach=false",
     "-c", "gc.auto=0", "-c", "gc.autoDetach=false",
-    "-c", `core.hooksPath=${devNull}`, "-c", "core.fsmonitor=false",
-    "-c", `core.attributesFile=${devNull}`, "-c", `core.excludesFile=${devNull}`,
+    "-c", `core.hooksPath=${gitNull}`, "-c", "core.fsmonitor=false",
+    "-c", `core.attributesFile=${gitNull}`, "-c", `core.excludesFile=${gitNull}`,
     "-c", "core.autocrlf=false", "-c", "core.eol=lf",
     ...(process.platform === "win32" ? ["-c", "core.longpaths=true", "-c", "core.filemode=false", "-c", "core.protectNTFS=true"] : []),
     ...args,
@@ -67,7 +69,7 @@ export function gitResult(args, cwd = process.cwd(), { check = true } = {}) {
     env: {
       ...environment,
       GIT_CONFIG_NOSYSTEM: "1",
-      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_GLOBAL: gitNull,
       GIT_ATTR_NOSYSTEM: "1",
       GIT_ALLOW_PROTOCOL: "file",
       GIT_NO_REPLACE_OBJECTS: "1",
