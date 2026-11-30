@@ -54,6 +54,8 @@ CLI 默认连接 `http://127.0.0.1:5183`。设置 `CAPSULE_UI_PORT` 时跟随对
 
 查询分三层：`guide skills`离线解释宿主约定，`details 名称`从服务端按行读取该Skill的SKILL.md，`skill-status 名称`经本机客户端查询登记提交、CLI路径与UI状态，并请求服务端当前概要判断升级。latestHasUI 标记服务端当前提交的入口，hasUI 对已注册 Skill 表示登记版本，对未注册 Skill 表示已发现的服务端版本。远端失败时status保留本机结果及serverError，已登记Skill的updateAvailable为null，不能据此确认最新。`help run --json`查询宿主命令参数；`run 名称 -- --help`会实际执行该Skill的CLI。
 
+脚本可用 `capsule run 名称 --raw -- 参数` 直接接收 Skill 的 stdout 与 stderr。需保存完整运行回执时，在执行前指定 `--out 新文件.json`。
+
 run每次从精确提交创建独立运行work，不复用注册UI工作区中安装的依赖。依赖与本机工具按SKILL.md准备，客户端不自动安装。status对已登记Skill返回cli.command、entry、cwd、state；直接调用该路径时，需要使用对应cwd、显式设置CAPSULE_SKILL_STATE并自行核对环境与代码。这种调用绕过客户端的远端版本检查、工作区校验、环境过滤和运行日志链；需要这些检查时使用run。
 
 ## 本机页面协议

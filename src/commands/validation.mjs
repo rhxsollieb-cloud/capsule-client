@@ -32,6 +32,8 @@ export function validateValues(command, values, positional = []) {
       throw new Error("文本入口 --entry 需要同时指定 --body");
     if (sources[0] === "") throw new Error("write 输入不能为空");
   }
+  if (command === "put-batch" && (values["dry-run"] ? values.token !== undefined : !values.token))
+    throw new Error("put-batch 预演使用 --dry-run，提交使用 --token 原版本");
   if (command === "edit") {
     if (values.prepare !== undefined || values.plan !== undefined) {
       if ((values.prepare === undefined) === (values.plan === undefined) || !(values.prepare ?? values.plan) || positional.length ||

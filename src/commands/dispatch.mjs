@@ -24,7 +24,10 @@ import { copyCommand } from "./copy.mjs";
 import { importCommand } from "./import.mjs";
 import { importBatchCommand } from "./import-batch.mjs";
 
+import { putBatchCommand } from "./put-batch.mjs";
+
 const handlers = {
+  putBatch: putBatchCommand,
   auth: authCommand,
   admin: adminCommand,
   leases: leaseCommand,

@@ -3,7 +3,7 @@ import { access, link, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
 const receiptKeys = ["id", "name", "targetName", "previousName", "entry", "path", "to", "commit", "token", "mountsToken", "eventId", "operationId",
-  "receipt", "baseline", "counts", "dryRun", "prepared", "affected", "matches", "canApply", "blockedBy",
+  "receipt", "baseline", "counts", "failedEntry", "exitCode", "releaseError", "dryRun", "prepared", "affected", "matches", "canApply", "blockedBy",
   "status", "code", "error", "lines", "total", "nextOffset", "scanned",
   "returned", "truncated", "budgetLimited", "revision", "previewId", "restoreId", "backupId", "checksum", "confirmationName", "expiresAt", "isolated"];
 const guideKeys = ["guideVersion", "scope", "topic", "title", "source", "next"];
@@ -18,7 +18,7 @@ function project(value, fields) {
   if (value.prepared === true && value.plan?.operation === "rename") plan.push("affectedPositions", "blockedReasons");
   if (typeof value.previousName === "string" && Array.isArray(value.movedPositions)) plan.push("movedPositions");
   const selected = select(value, [...new Set([...preservedKeys(value), ...plan, ...fields])]);
-  const rowKeys = [...new Set(["id", "name", "path", "from", "operation", "index", ...fields])];
+  const rowKeys = [...new Set(["id", "name", "path", "from", "operation", "index", ...(value.counts?.completed === undefined ? [] : ["commit", "eventId"]), ...fields])];
   if (Array.isArray(value.items)) selected.items = value.items.map((item) => item && typeof item === "object" ? select(item, rowKeys) : item);
   return selected;
 }
@@ -149,8 +149,18 @@ export async function printResult(value, { output = {}, values = {}, command } =
     return;
   }
   if (output.raw) {
+    if (command === "run") {
+      const diagnostic = value.stderr + (value.logError ? "\n" + encoded(value.logError) + "\n" : "");
+      if (value.stdout.length + diagnostic.length > (output.maxChars ?? 12000))
+        throw new Error(`Skill 已执行（运行 ID ${value.id}）；输出超过 --raw 预算，请查询运行日志，勿重跑以取回输出`);
+      io.stdout.write(value.stdout);
+      io.stderr.write(diagnostic);
+      return;
+    }
     if (typeof value?.body !== "string") throw new Error("此结果没有可输出的正文");
     if (value.body.length > (output.maxChars ?? 12000)) throw new Error("选定正文超过--raw输出预算，请缩小行范围或增大--max-chars；没有输出不完整正文");
+    if (command === "read" && value.lines?.truncated)
+      io.stderr.write(`当前为摘录，下一行 ${value.lines.nextLine}。需要完整文件请用 capsule get。\n`);
     io.stdout.write(value.body);
     return;
   }

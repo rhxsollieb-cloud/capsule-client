@@ -127,9 +127,11 @@ list查询cap概要，ls展开虚拟位置，entries列举原生内容；read/de
 
 大书可用read的--around行号或--anchor精确的`<a id="...">`锚点ID由服务端定位，与--from互斥。Markdown返回范围从目标所在受支持结构的起点开始，limit仍限制单次返回行数；按nextLine续读至目标及结构结束，或交给工作台分段阅读器完成续读。CLI支持安全整数范围内的行号，找不到锚点或结构过大时明确返回诊断，具体结构与复杂度边界见[API契约](../capsule-server/docs/api.md)。需要配套更新并重启服务端与本机桥接进程。
 
-输出默认预算12000字符，可用--fields、--max-chars或--out控制；read/details及guide主题正文支持--raw。正文与JSON文件参数接受`-`作为标准输入。truncated/dataOmitted代表省略，超长单行和搜索候选页的续读限制见[CLI说明](docs/cli-parity.md)。宿主异常可用--json-errors取得机器诊断；Skill非零退出仍返回run回执，不能视为未执行。
+输出默认预算12000字符，可用--fields、--max-chars或--out控制；read/details及guide主题正文支持--raw。run 加 --raw 可分别读取 Skill 的标准输出与诊断。需要完整原件时使用 get。正文与JSON文件参数接受`-`作为标准输入。truncated/dataOmitted代表省略，超长单行和搜索候选页的续读限制见[CLI说明](docs/cli-parity.md)。宿主异常可用--json-errors取得机器诊断；Skill非零退出仍返回run回执，不能视为未执行。
 
 ## 创建与写入
+
+同一目录型 cap 的多文件更新用 `put-batch 名称 --file 清单.json --dry-run` 预演，再用返回的 token 提交。清单格式、占用和部分成功回执见[CLI 工作流程](docs/cli-parity.md#复刻与发布)。
 
 ```sh
 node src/cli.mjs create 工具 --description 工具入口

@@ -1,0 +1,92 @@
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
+import { access, stat } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
+import { leasedApi, leaseOperation } from "../operations/leases.mjs";
+import { capsuleName, entryPath } from "../system/paths.mjs";
+import { assertWindowsEntries } from "../system/windowsPaths.mjs";
+import { readJsonInput } from "./input.mjs";
+import { machineError } from "./output.mjs";
+
+async function readEntries(file, context) {
+  const rows = await readJsonInput(file, context);
+  if (!Array.isArray(rows) || !rows.length || rows.length > 1000)
+    throw new Error("清单需要 1–1000 个 {local, remote} 文件项");
+  const root = file === "-" ? process.cwd() : dirname(resolve(file));
+  const targets = new Set();
+  const entries = [];
+  for (const row of rows) {
+    if (typeof row?.local !== "string" || !row.local || typeof row.remote !== "string" ||
+        Object.keys(row).some(key => !["local", "remote"].includes(key))) throw new Error("清单项需要 local 和 remote");
+    const remote = entryPath(row.remote).normalize("NFC");
+    if (remote.length > 1024 || remote.split("/").some(part => part.toLowerCase() === ".git"))
+      throw new Error("无效的内部路径：" + remote);
+    if (targets.has(remote)) throw new Error("清单中目标重复：" + remote);
+    const local = resolve(root, row.local);
+    const info = await stat(local);
+    if (!info.isFile()) throw new Error("需要普通文件：" + local);
+    await access(local, constants.R_OK);
+    entries.push({ local, remote, size: info.size });
+    targets.add(remote);
+  }
+  assertWindowsEntries(targets);
+  return entries;
+}
+
+function validateTarget(state, entries) {
+  if (!["files", "code", "markdown", "database"].includes(state.kind)) throw new Error("批量写入需要目录型 cap");
+  for (const { remote } of entries) {
+    if (state.kind === "markdown" && remote !== "README.md" && !remote.startsWith("assets/"))
+      throw new Error("Markdown cap 仅接受 README.md 与 assets/ 下的文件：" + remote);
+    if (state.kind === "database" && !["说明.md", "data.sqlite"].includes(remote) && !remote.startsWith("media/"))
+      throw new Error("数据库 cap 仅接受说明.md、data.sqlite 与 media/ 下的文件：" + remote);
+  }
+}
+
+export async function putBatchCommand(api, { positional, values }, context) {
+  const name = capsuleName(positional[0]);
+  const entries = await readEntries(values.file, context);
+  const state = await api.json(api.path(name));
+  validateTarget(state, entries);
+  if (values.token !== undefined && values.token !== state.token)
+    throw Object.assign(new Error("cap 版本已变化，请核对当前内容和清单"), { code: "VERSION_CONFLICT", status: 409 });
+  if (values["dry-run"]) return { name, token: state.token, dryRun: true, total: entries.length,
+    items: entries.map(({ remote, size }) => ({ path: remote, size })) };
+
+  const id = randomUUID();
+  const own = !api.leaseProof;
+  const lease = own ? (await leaseOperation(api, "lease-acquire", { name, id, scope: "content" })).lease.token : api.leaseProof;
+  const writer = leasedApi(api, lease);
+  const credentials = { name, id, lease };
+  const diagnose = error => machineError(error, { token: api.config?.token, leaseToken: lease }).error;
+  const items = [];
+  let token = values.token, renewing, renewError, failure, releaseError;
+  const timer = own && setInterval(() => {
+    if (!renewing && !renewError)
+      renewing = leaseOperation(api, "lease-renew", credentials).catch(error => { renewError = error; })
+        .finally(() => { renewing = undefined; });
+  }, 5000);
+  try {
+    for (const row of entries) {
+      if (renewError) throw renewError;
+      const receipt = await writer.upload(name, row.remote, row.local, token);
+      if (!receipt?.token || !receipt.commit)
+        throw Object.assign(new Error("上传已返回但缺少版本回执，请核对该文件"), { uncertain: true, eventId: receipt?.eventId });
+      token = receipt.token;
+      items.push({ path: row.remote, commit: receipt.commit, eventId: receipt.eventId });
+    }
+  } catch (error) {
+    failure = diagnose(error);
+  } finally {
+    if (own) {
+      clearInterval(timer);
+      await renewing;
+      try { await leaseOperation(api, "lease-release", credentials); }
+      catch (error) { releaseError = diagnose(error); }
+    }
+  }
+  return { name, token, total: entries.length, items,
+    counts: { completed: items.length, remaining: entries.length - items.length },
+    ...(failure ? { failedEntry: entries[items.length].remote, error: failure } : {}),
+    ...(releaseError ? { releaseError } : {}), exitCode: failure || releaseError ? 1 : 0 };
+}

@@ -181,3 +181,18 @@ dry-run和apply使用同一规划器及基线校验，apply的offset必须为0�
 copy 源cap 副本名称 --token 源token生成独立原件和新Git历史，不继承挂载或源权限；创建完成后可用mount另行组织。只读源也可复制，无访问源拒绝。未知结果先查询副本及事件，不自动重提；具体见[复制说明](../../capsule-server/docs/copy.md)。尚未实现通用跨cap内容引用登记、来源trace、人工审核/标签系统。where只查挂载，不把挂载推断为来源或共享数据。
 
 视频生成、时间轴组合、混音、模型资产、供应商作业恢复与达芬奇交接属于VideoSeed领域能力，不作为知识库CLI缺口。机器JSON帮助和稳定结构化错误是本项目增强；没有声称VideoSeed已有同名机器接口或所有领域能力均已1:1迁移。
+
+### 复刻与发布
+
+`capsule search 关键词` 在全库查概要，`capsule search /虚拟目录 --query 关键词` 限定范围。分页阅读用 `read`，脚本需要完整 JSON、原始换行或媒体字节时用 `capsule get 名称 内部路径 新文件`。
+
+`capsule run 名称 --raw -- 参数` 将子进程的标准输出和诊断分别送往 stdout 和 stderr，可直接接解析器。默认运行回执仍包含版本及运行 ID。预期输出较大时事前用 `--out` 保存完整回执；超预算后先核对原运行。
+
+同一目录型 cap 的多文件更新使用以下两个步骤。清单是 JSON 数组，例如 `[{"local":"video.mp4","remote":"assets/video.mp4"}]`。
+
+```sh
+capsule put-batch "视频案例" --file 发布清单.json --dry-run
+capsule put-batch "视频案例" --file 发布清单.json --token 预演返回的token --out 发布回执.json
+```
+
+每个文件有独立版本。回执的 items 按顺序列出成功写入，failedEntry 标出停止位置，counts.remaining 包含该项。遇到结果未知先核对事件或该文件版本，再从剩余项建立清单。外部传入的租约仍由调用者续租和释放。

@@ -6,7 +6,7 @@ export const group = {
   {
     name: "run", arity: [1,1], handler: "run",
     options: { "log-cap": text },
-    help: "run 名称 [--log-cap 数据库胶囊] -- [传给skill CLI的参数]\n同步code skill精确提交，从scripts/cli.mjs独立Node入口运行。CAPSULE_SKILL_STATE指向按服务端与cap隔离的持久本机状态，CAPSULE_TOKEN不传给skill；依赖按SKILL.md自行准备，客户端不自动安装。日志失败保留实际结果并非零退出。",
+    help: "run 名称 [--raw] [--log-cap 数据库胶囊] -- [传给skill CLI的参数]\n同步code skill精确提交，从scripts/cli.mjs独立Node入口运行。CAPSULE_SKILL_STATE指向按服务端与cap隔离的持久本机状态，CAPSULE_TOKEN不传给skill；依赖按SKILL.md自行准备，客户端不自动安装。--raw 分别输出子程序 stdout、stderr，沿用退出码与输出预算。日志失败保留实际结果并非零退出。",
   },
   {
     name: "skill-register", arity: [1,1], handler: "skills",

@@ -13,7 +13,7 @@ import { presentationOptions } from "./catalog/options.mjs";
 
 export const kinds = ["text", "image", "audio", "video", "excel", "word", "file", "files", "database", "code", "markdown"];
 export const groups = [capsules, content, database, mounts, versions, office, skills, system, auth, admin, leases];
-export const leaseWriteCommands = new Set(["update", "write", "write-details", "put", "remove-entry", "edit", "delete", "revert", "table-write", "office-write", "office-open", "office-save", "convert-skill"]);
+export const leaseWriteCommands = new Set(["update", "write", "write-details", "put", "put-batch", "remove-entry", "edit", "delete", "revert", "table-write", "office-write", "office-open", "office-save", "convert-skill"]);
 const definitions = groups.flatMap((group) => group.commands.map((command) => [command.name, { ...command, group: group.id }]));
 if (new Set(definitions.map(([name]) => name)).size !== definitions.length) throw new Error("CLI命令名称重复");
 export const commands = Object.fromEntries(definitions);
@@ -29,6 +29,6 @@ export function commandDefinition(name) {
 export function optionDefinitions(name) {
   const options = { ...commandDefinition(name).options, ...presentationOptions };
   if (leaseWriteCommands.has(name) || ["lease-renew", "lease-release"].includes(name)) options.lease = { type: "string", nonempty: true };
-  if (!["read", "details", "guide"].includes(name)) delete options.raw;
+  if (!["read", "details", "guide", "run"].includes(name)) delete options.raw;
   return options;
 }
