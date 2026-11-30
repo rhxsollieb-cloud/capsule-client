@@ -30,13 +30,3 @@ export async function leaseOperation(api, operation, input) {
   if (operation === "lease-renew" && !input.lease) throw invalid("续租需要原编辑占用凭证");
   return leasedApi(api, input.lease).json(path, operation === "lease-renew" ? "PATCH" : "DELETE", { id: input.id }, headers);
 }
-
-// Proofs only accompany protected writes; reads and SQL queries never inherit one.
-export function protectedLeaseRequest(path, method) {
-  const pathname = path.split("?")[0];
-  if (/^\/api\/capsules\/[^/]+$/.test(pathname)) return ["PATCH", "DELETE"].includes(method);
-  if (/^\/api\/capsules\/[^/]+\/content$/.test(pathname)) return ["PUT", "DELETE"].includes(method);
-  if (/^\/api\/capsules\/[^/]+\/(write|skill|revert)$/.test(pathname)) return method === "POST";
-  if (/^\/api\/capsules\/[^/]+\/details$/.test(pathname)) return method === "PUT";
-  return method === "POST" && (pathname === "/api/office/sessions" || /^\/api\/office\/sessions\/[^/]+\/save$/.test(pathname));
-}

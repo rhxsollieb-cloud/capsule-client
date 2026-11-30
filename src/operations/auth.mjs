@@ -1,3 +1,4 @@
+import { assertCredentialTransport } from "../connection/transport.mjs";
 import { ApiClient } from "../api/client.mjs";
 import { configuration, officeOrigin } from "../config.mjs";
 import { ConnectionStore } from "../connection/store.mjs";
@@ -32,8 +33,7 @@ export class Authentication {
     const officeEditorUrl = input.officeEditorUrl ?? this.config.officeEditorUrl;
     const config = configuration({ ...this.env, CAPSULE_SERVER_URL: serverUrl, CAPSULE_ONLYOFFICE_URL: officeOrigin(officeEditorUrl), CAPSULE_CLIENT_HOME: this.config.home,
       ...(this.config.clientUrl ? { CAPSULE_CLIENT_URL: this.config.clientUrl } : {}), CAPSULE_TOKEN: "" }, { human: true });
-    if (new URL(config.serverUrl).protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(new URL(config.serverUrl).hostname))
-      throw invalid("远程用户名密码登录需要 HTTPS，本机开发可使用回环 HTTP");
+    assertCredentialTransport(new URL(config.serverUrl));
     return config;
   }
   save(config, session) {

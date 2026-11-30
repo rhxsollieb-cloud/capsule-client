@@ -12,7 +12,7 @@ test("二进制上传下载保持原字节，认证和写入基线分别发送",
   const input = join(directory, "input.bin");
   const output = join(directory, "output.bin");
   await writeFile(input, bytes);
-  const api = new ApiClient({ serverUrl: "http://test", token: "private-token" }, async (url, init) => {
+  const api = new ApiClient({ serverUrl: "https://test", token: "private-token" }, async (url, init) => {
     assert.equal(init.headers.get("Authorization"), "Bearer private-token");
     assert.equal(new URL(url).searchParams.get("entry"), "原件.bin");
     if (init.method === "PUT") {
@@ -30,7 +30,7 @@ test("二进制上传下载保持原字节，认证和写入基线分别发送",
 });
 
 test("HTTP 冲突保留错误状态并隐藏凭据", async () => {
-  const api = new ApiClient({ serverUrl: "http://test", token: "private-token" }, async () =>
+  const api = new ApiClient({ serverUrl: "https://test", token: "private-token" }, async () =>
     Response.json({ error: "冲突 private-token" }, { status: 409 }));
   await assert.rejects(api.json("/api/capsules"), (error) => {
     assert.equal(error.status, 409);

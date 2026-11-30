@@ -1,13 +1,14 @@
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { officeOrigin } from "../config.mjs";
+import { officeScriptOrigin } from "../config.mjs";
 import { sessionPath } from "../office/sessions.mjs";
 import { uiError } from "./errors.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
 
 export function officeContentPolicy(config) {
-  const origin = officeOrigin(config.officeEditorUrl || "http://127.0.0.1:8081");
-  return `default-src 'none'; script-src 'self' ${origin}; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self' ${origin}; frame-src ${origin} http://127.0.0.1:* http://localhost:*; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+  const origin = officeScriptOrigin(config);
+  const external = origin ? " " + origin : "";
+  return `default-src 'none'; script-src 'self'${external}; style-src 'self'; img-src 'self' blob:; media-src 'self' blob:; connect-src 'self'${external}; frame-src${external} http://127.0.0.1:* http://localhost:*; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
 
 export async function sendOfficeRecovery(response, url, api, request) {

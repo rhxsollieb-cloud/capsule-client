@@ -9,25 +9,14 @@ export async function capsuleCommand(api, { command, positional, values }, conte
       const input = { name, description: values.description || "" };
       if (values.kind !== undefined) input.kind = values.kind;
       if (values.body !== undefined) input.body = await readTextInput(values.body, context);
-      if (values.engine) {
-        input.runtime = {
-          engine: values.engine,
-          entry: entryPath(values.entry),
-        };
-      }
       return api.json("/api/capsules", "POST", input);
     }
     case "stat":
       return api.json(api.path(name, "", values));
     case "convert-skill":
       return api.json(api.path(name, "skill"), "POST", { token: values.token });
-    case "update": {
-      const input = { token: values.token };
-      if (values.description !== undefined) input.description = values.description;
-      if (values.engine !== undefined)
-        input.runtime = { engine: values.engine, entry: entryPath(values.entry) };
-      return api.json(api.path(name), "PATCH", input);
-    }
+    case "update":
+      return api.json(api.path(name), "PATCH", { description: values.description, token: values.token });
     case "entries": {
       const { directory, ...page } = values;
       return api.json(api.path(name, "entries", {

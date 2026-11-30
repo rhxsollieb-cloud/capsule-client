@@ -14,9 +14,7 @@ import { structuredWriteCommand } from "./structured-write.mjs";
 import { editCommand } from "./edit.mjs";
 import { readActivity } from "../operations/activity.mjs";
 import { readTable } from "../database/tables.mjs";
-import { previewOffice } from "../preview/office.mjs";
 import { synchronize } from "../cache/sync.mjs";
-import { runCapsule } from "../runtime/run.mjs";
 import { doctor } from "../runtime/doctor.mjs";
 import { adminCommand } from "./admin.mjs";
 import { leaseCommand } from "./leases.mjs";
@@ -50,9 +48,15 @@ const handlers = {
   doctor: (api) => doctor(api.config),
   paths: async (api) => (await import("../storage/paths.mjs")).clientPaths(api.config),
   table: (api, args) => readTable(api, args.positional[0], { table: args.positional[1], ...args.values }),
-  preview: (api, args) => previewOffice(api, args.positional[0], args.positional[1]),
+  preview: async (api, args) => {
+    const { previewOffice } = await import("../preview/office.mjs");
+    return previewOffice(api, args.positional[0], args.positional[1]);
+  },
   sync: (api, args) => synchronize(api, args.positional[0]),
-  run: (api, args) => runCapsule(api, args.positional[0], args.runtimeArgs, { logCap: args.values["log-cap"] }),
+  run: async (api, args) => {
+    const { runCapsule } = await import("../runtime/run.mjs");
+    return runCapsule(api, args.positional[0], args.runtimeArgs, { logCap: args.values["log-cap"] });
+  },
   edit: editCommand,
 };
 

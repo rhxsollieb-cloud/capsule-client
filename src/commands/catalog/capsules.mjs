@@ -10,8 +10,8 @@ export const group = {
   },
   {
     name: "create", arity: [1,1], handler: "capsule",
-    options: { "description": text, "body": text, "kind": text, "engine": text, "entry": text },
-    help: "create 名称 [--kind 类别=text] [--description 简介] [--body 本地文件]\n单文件直接平铺保存，markdown/files/database/code拥有目录。code自动创建SKILL.md和scripts/cli.mjs；旧--engine/--entry仅允许node/scripts/cli.mjs固定值。",
+    options: { "description": text, "body": text, "kind": text },
+    help: "create 名称 [--kind 类别=text] [--description 简介] [--body 本地文件]\n单文件直接平铺保存，markdown/files/database/code拥有目录。code自动创建SKILL.md和scripts/cli.mjs。",
   },
   {
     name: "import", arity: [2,2], handler: "import",
@@ -35,8 +35,8 @@ export const group = {
   },
   {
     name: "update", arity: [1,1], handler: "capsule",
-    options: { "description": text, "engine": text, "entry": text, "token": version },
-    help: "update 名称 --token 当前token [--description 简介] [--engine node --entry scripts/cli.mjs]\n更新顶层元数据并形成对应提交。code仅允许skill固定Node入口。",
+    options: { "description": { ...text, required: true }, "token": version },
+    help: "update 名称 --token 当前token --description 简介\n保存简述并形成对应提交。使用 --description= 清空简述。",
   },
   {
     name: "rename", arity: [0,2], handler: "management",

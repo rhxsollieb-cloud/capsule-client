@@ -10,7 +10,7 @@ import { performAction } from "../src/ui/actions.mjs";
 
 function apiFixture(respond) {
   const calls = [];
-  const api = new ApiClient({ serverUrl: "http://backend.invalid", token: "private-token" }, async (url, init) => {
+  const api = new ApiClient({ serverUrl: "https://backend.invalid", token: "private-token" }, async (url, init) => {
     const call = { url: new URL(url), method: init.method, body: init.body === undefined ? undefined : JSON.parse(init.body), headers: init.headers };
     calls.push(call);
     assert.equal(call.headers.get("Authorization"), "Bearer private-token");

@@ -8,7 +8,7 @@ import { skillEnvironment } from "../src/skills/environment.mjs";
 
 test("proof只附受保护写，不进入读取、SQL查询、列表或全局api实例", async () => {
   const calls = [];
-  const api = new ApiClient({ serverUrl: "http://server.invalid", token: "personal" }, async (url, options) => { calls.push({ url, options }); return Response.json({ ok: true }); });
+  const api = new ApiClient({ serverUrl: "https://server.invalid", token: "personal" }, async (url, options) => { calls.push({ url, options }); return Response.json({ ok: true }); });
   const scoped = leasedApi(api, "lease-private");
   for (const [path, method] of [["/api/capsules/test", "GET"], ["/api/capsules/test/query", "POST"], ["/api/capsules/test/content", "GET"], ["/api/capsules", "POST"]]) await scoped.json(path, method);
   assert.equal(calls.every((call) => !call.options.headers.has("X-Capsule-Lease")), true);
@@ -41,7 +41,7 @@ test("CLI租约环境值仅供写调用，错误不泄露proof，任意Skill环�
     calls.push(options);
     return Response.json({ error: "denied cli-private-lease", code: "EDIT_LEASE_LOST" }, { status: 409 });
   });
-  const env = { CAPSULE_SERVER_URL: "http://server.invalid", CAPSULE_LEASE_TOKEN: "cli-private-lease" };
+  const env = { CAPSULE_SERVER_URL: "https://server.invalid", CAPSULE_LEASE_TOKEN: "cli-private-lease" };
   const output = { stdout: "", stderr: "" }, io = { stdout: { write: (v) => { output.stdout += v; } }, stderr: { write: (v) => { output.stderr += v; } } };
   assert.equal(await main(["update", "说明", "--description", "新", "--token", "version", "--json-errors"], env, io), 1);
   assert.equal(calls[0].headers.get("X-Capsule-Lease"), "cli-private-lease");

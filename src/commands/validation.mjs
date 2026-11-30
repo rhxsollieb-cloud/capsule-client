@@ -1,5 +1,4 @@
 import { commandDefinition, kinds } from "./catalog.mjs";
-import { CLI_ENTRY } from "../skills/format.mjs";
 
 export function validateValues(command, values, positional = []) {
   if (["read", "details"].includes(command)) {
@@ -12,16 +11,6 @@ export function validateValues(command, values, positional = []) {
   for (const [key, option] of Object.entries(commandDefinition(command).options))
     if (option.required && (values[key] === undefined || (option.nonempty && values[key] === "")))
       throw new Error(option.missing || `需要--${key}参数，请查看${command}帮助`);
-  if (["create", "update"].includes(command)) {
-    if (Boolean(values.engine) !== Boolean(values.entry))
-      throw new Error("运行配置需同时提供 --engine 和 --entry");
-    if (values.engine !== undefined && (values.engine !== "node" || values.entry !== CLI_ENTRY))
-      throw new Error(`通用运行入口已退役；code仅支持skill固定入口 --engine node --entry ${CLI_ENTRY}`);
-    if (command === "create" && values.engine !== undefined && values.kind !== "code")
-      throw new Error("只有code skill可以使用运行声明；请指定 --kind code");
-  }
-  if (command === "update" && values.description === undefined && values.engine === undefined)
-    throw new Error("update需提供 --description 或运行声明");
   if (values.status !== undefined &&
       !["pending", "running", "succeeded", "failed", "conflict"].includes(values.status))
     throw new Error("不支持的事件状态");

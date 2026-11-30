@@ -19,7 +19,10 @@ if (new Set(definitions.map(([name]) => name)).size !== definitions.length) thro
 export const commands = Object.fromEntries(definitions);
 
 export function commandDefinition(name) {
-  if (!Object.hasOwn(commands, name)) throw new Error("未知命令：" + name);
+  if (!Object.hasOwn(commands, name)) {
+    const hint = ["grants", "cap-protect", "grant-set"].includes(name) ? "capsule help cap-access" : "capsule help";
+    throw Object.assign(new Error(`未知命令：${name}。使用 ${hint} 查看当前用法`), { code: "CLI_UNKNOWN_COMMAND" });
+  }
   return commands[name];
 }
 

@@ -13,7 +13,7 @@ import { readIdentity } from "../web/api.mjs";
 
 function fixture() {
   const calls = [];
-  const api = new ApiClient({ home: "/unused", serverUrl: "http://backend.invalid", token: "existing-test-token" }, async (url, init) => {
+  const api = new ApiClient({ home: "/unused", serverUrl: "https://backend.invalid", token: "existing-test-token" }, async (url, init) => {
     calls.push({ path: new URL(url).pathname, query: Object.fromEntries(new URL(url).searchParams), method: init.method || "GET", body: init.body === undefined ? undefined : JSON.parse(init.body) });
     return Response.json({ result: true, status: "succeeded", isolated: true, restoreId: "restore-1" });
   });
@@ -45,10 +45,8 @@ test("管理CLI和界面复用相同操作，修订、授权与审计过滤不�
     [["credentials", "--user-id", "user-1"], { action: "credentials", userId: "user-1" }],
     [["credential-create", "user-1", "--label", "办公电脑"], { action: "credential-create", userId: "user-1", label: "办公电脑" }],
     [["credential-revoke", "key-1", "--revision", "1"], { action: "credential-revoke", id: "key-1", revision: 1 }],
-    [["grants", "产品说明.md"], { action: "grants", name: "产品说明.md" }],
     [["cap-access", "产品说明.md"], { action: "cap-access", name: "产品说明.md" }],
     [["cap-access", "产品说明.md", "--revision", "7", "--permission", "read"], { action: "cap-access", name: "产品说明.md", revision: 7, permission: "read" }],
-    [["cap-protect", "产品说明.md", "--revision", "8", "--protected=true"], { action: "cap-access", name: "产品说明.md", revision: 8, permission: "none" }],
     [["audit", "--action", "capsule.write", "--outcome", "success"], { action: "audit", operation: "capsule.write", outcome: "success" }],
     [["backup-create", "--label", "上线前"], { action: "backup-create", label: "上线前" }],
     [["backup-register", "backup-1", "--checksum", "sha256"], { action: "backup-register", id: "backup-1", checksum: "sha256" }],
@@ -77,7 +75,9 @@ test("管理入口拒绝任意恢复路径和未知字段，归档ID按单段编
   await assert.rejects(adminOperation(api, "cap-access", { name: "cap", permission: "read" }), /revision/);
   await assert.rejects(adminOperation(api, "grant-set", { name: "cap", userId: "u", revision: 1, permission: "read" }), /未知管理操作/);
   await assert.rejects(adminOperation(api, "user-create", { name: "旧只读角色", role: "viewer" }), /admin或editor/);
-  await assert.rejects(dispatch(parseArguments(["grant-set", "cap", "user", "--revision", "1", "--permission", "edit"]), api), /个人授权已停用/);
+  for (const retired of ["grants", "grant-set", "cap-protect"])
+    assert.throws(() => parseArguments([retired, "cap"]), (error) =>
+      error.code === "CLI_UNKNOWN_COMMAND" && error.message.includes("capsule help cap-access"));
   await assert.rejects(adminOperation(api, "users", { limit: 101 }), /范围/);
   assert.equal(calls.length, 0);
   assert.equal(backupContentPath("../other"), "/api/backups/..%2Fother/content");
@@ -106,7 +106,7 @@ test("一次性凭据输出不能被低预算或字段裁剪丢弃，显式输�
   t.after(() => rm(directory, { recursive: true, force: true }));
   let calls = 0;
   t.mock.method(globalThis, "fetch", async () => { calls++; return Response.json({ credential: { id: "key-1" }, token: "issued-test-token" }); });
-  const env = { CAPSULE_SERVER_URL: "http://backend.invalid" };
+  const env = { CAPSULE_SERVER_URL: "https://backend.invalid" };
   const capture = () => { const value = { out: "", err: "" }; return { value, io: { stdout: { write: (text) => value.out += text }, stderr: { write: (text) => value.err += text } } }; };
   for (const flags of [["--max-chars", "512"], ["--fields", "credential"]]) {
     const output = capture();
@@ -135,7 +135,7 @@ test("首次管理员凭据已签发但输出目录消失时，失败回执仍�
   });
   const output = { stdout: "", stderr: "" };
   const code = await main(["user-create", "管理员", "--role", "admin", "--out", join(outputDirectory, "credential.json"), "--max-chars", "512", "--json-errors"],
-    { CAPSULE_SERVER_URL: "http://backend.invalid" }, { stdout: { write: (value) => output.stdout += value }, stderr: { write: (value) => output.stderr += value } });
+    { CAPSULE_SERVER_URL: "https://backend.invalid" }, { stdout: { write: (value) => output.stdout += value }, stderr: { write: (value) => output.stderr += value } });
   assert.equal(code, 1);
   const receipt = JSON.parse(output.stdout);
   assert.equal(receipt.error.code, "OUTPUT_WRITE_FAILED");
@@ -148,7 +148,7 @@ test("首次管理员凭据已签发但输出目录消失时，失败回执仍�
 test("本机管理桥接不向全局session泄露新旧凭据，备份归档流仍执行同源检查", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "capsule-admin-ui-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const config = { home: directory, serverUrl: "http://backend.invalid", token: "current-test-token" };
+  const config = { home: directory, serverUrl: "https://backend.invalid", token: "current-test-token" };
   const api = new ApiClient(config, async (url, init) => {
     assert.equal(init.headers.get("Authorization"), "Bearer current-test-token");
     if (new URL(url).pathname.endsWith("/content")) return new Response("archive-content");

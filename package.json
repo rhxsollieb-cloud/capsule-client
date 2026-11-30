@@ -1,6 +1,6 @@
 {
   "name": "capsule-client",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "胶囊知识库客户端与本地运行入口",

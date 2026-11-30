@@ -35,7 +35,7 @@ test("Office桥接固定源CSP、会话校验与恢复下载沿用已有读取�
   await writeFile(join(webRoot, "index.html"), "<!doctype html><title>Office</title>");
   const id = "00000000-0000-0000-0000-000000000001";
   const calls = [];
-  const config = { home: directory, serverUrl: "http://backend.invalid", token: "private-backend-auth", officeEditorUrl: "https://docs.example" };
+  const config = { home: directory, serverUrl: "https://backend.invalid", token: "private-backend-auth", officeEditorUrl: "https://docs.example" };
   const api = new ApiClient(config, async (url, init) => {
     calls.push({ url, init });
     assert.equal(init.headers.get("Authorization"), "Bearer private-backend-auth");
@@ -70,4 +70,14 @@ test("Office桥接固定源CSP、会话校验与恢复下载沿用已有读取�
   const before = calls.length;
   assert.equal((await fetch(ui.url + "/ui/office/recovery?" + new URLSearchParams({ id }), { headers: { "Sec-Fetch-Site": "cross-site" } })).status, 403);
   assert.equal(calls.length, before);
+});
+
+test("旧远程 HTTP Office 配置仍能进入设置，打开文档前检查脚本来源", async () => {
+  const { officeContentPolicy } = await import("../src/ui/office.mjs");
+  const config = configuration({ CAPSULE_ONLYOFFICE_URL: "http://docs.example" });
+  assert.doesNotMatch(officeContentPolicy(config), /docs\.example/);
+  let calls = 0;
+  const api = { config, json: async () => { calls++; } };
+  await assert.rejects(openOfficeSession(api, { name: "审阅.docx", token: "version" }), { code: "OFFICE_HTTPS_REQUIRED" });
+  assert.equal(calls, 0);
 });

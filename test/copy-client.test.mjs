@@ -9,7 +9,7 @@ import { performAction } from "../src/ui/actions.mjs";
 test("复制 CLI 与前端使用同一接口和源 token，不获取源编辑占用", async () => {
   const calls = [];
   const result = { name: "可编辑副本.md", kind: "markdown", token: "new-token", eventId: "copy-event" };
-  const api = new ApiClient({ serverUrl: "http://test.invalid", token: "test-only" }, async (url, init) => {
+  const api = new ApiClient({ serverUrl: "https://test.invalid", token: "test-only" }, async (url, init) => {
     calls.push({ path: new URL(url).pathname, method: init.method, body: JSON.parse(init.body), lease: init.headers.get("X-Capsule-Lease") });
     return Response.json(result, { status: 201 });
   });

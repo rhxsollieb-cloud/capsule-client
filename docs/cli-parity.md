@@ -103,10 +103,12 @@ capsule organize --receipt RECEIPT
 | 编辑占用 | lease-status/acquire/renew/release及写命令--lease | 与前端共用operations/leases；cap级20秒租约，5秒续期，完成立即释放；原版本token继续校验，见[并发说明](../../capsule-server/docs/concurrency.md) |
 | Office与数据库 | 独立Office会话与提取/批处理、SQLite查询/表格写入 | 复用对应业务模块，格式与保存边界由Office及数据库说明维护 |
 | Skill | 固定CLI、精确提交运行、本机注册及可选协作界面 | 依赖与工具业务归Skill自身，客户端不假定仅支持Node内置依赖，不自动安装依赖 |
-| 员工、权限与审计 | me/whoami/users/user-create/user-update/credentials/credential-create/credential-revoke/cap-access/grants/cap-protect/audit | 账户仅admin/editor；cap统一非管理员read/edit/none，携权限revision；旧个人grant-set停用，不静默扩大为全员授权 |
+| 员工、权限与审计 | me/whoami/users/user-create/user-update/credentials/credential-create/credential-revoke/cap-access/audit | 账户仅admin/editor；cap统一非管理员read/edit/none，携权限revision |
 | 整库备份与恢复 | backups/backup-create/backup-inspect/backup-register/backup-verify/backup-download/backup-restore-preview/backup-restore/backup-receipt | 管理员维护屏障快照、独立校验、外存目录认领及隔离恢复；不自动覆盖运行库或切换服务 |
 
 ## 命令与共享操作
+
+创建 Skill 使用 `capsule create 名称 --kind code`，服务端准备固定入口 `scripts/cli.mjs`。原 create/update 的 `--engine`、`--entry` 已移除。通过 `put` 更新该入口的文件内容，通过 `update --description` 更新简述。
 
 src/commands/catalog/按身份连接、胶囊、正文、数据库、位置、版本、Office、Skill、诊断划分声明；每条只有一份名称、参数类型/范围、必需标记、位置参数数量、帮助、组和处理器归属。catalog初始化拒绝重名。specification和help投影同一声明，dispatch只选择业务处理器；跨参数依赖保留在validation。
 
@@ -114,7 +116,7 @@ CLI把位置参数和文件/标准输入转换成规范对象，src/operations/�
 
 connection保存地址，login隐藏交互输入密码或用--password-file文件/stdin；password-change对应当前/新密码文件参数，用户管理通过--username与--password-file设置或重设登录。默认输出不含登录会话令牌；会话保存在当前用户的私有connection.sqlite，前端与Agent CLI默认共用。显式CAPSULE_TOKEN仅为兼容旧脚本保留CLI优先级，whoami返回实际身份；图形工作台忽略该长期令牌。连接路径、密码要求、草稿及外部切换规则见[登录说明](login.md)。
 
-账户只有管理员和普通员工。cap-access读取或携--permission read/edit/none与--revision设置整个cap的非管理员访问，不逐员工授权。grants为读取别名，cap-protect保留布尔兼容映射none/edit；旧grant-set明确拒绝。普通员工可复制任何可读cap为新的独立可编辑cap，源只读不影响复制，源无访问则拒绝。
+账户只有管理员和普通员工。cap-access读取或携--permission read/edit/none与--revision设置整个cap的非管理员访问，不逐员工授权。旧脚本用过 `grants 名称` 的地方改用 `cap-access 名称`。原 `cap-protect --protected=true|false` 对应显式的 `--permission none|edit`。旧 `grant-set` 指定个人，迁移时需先核对整项权限范围。普通员工可复制任何可读cap为新的独立可编辑cap，源只读不影响复制，源无访问则拒绝。
 
 `capsule help`先列能力组，`capsule help content`或`capsule help read`再展开；追加--json返回机器声明。帮助在解析配置与连接服务前完成，不触发业务初始化。
 

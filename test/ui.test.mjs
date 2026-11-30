@@ -14,7 +14,7 @@ async function fixture(t, options = {}) {
   await mkdir(webRoot);
   await writeFile(join(webRoot, "index.html"), "<!doctype html><title>Cap UI</title>");
   await writeFile(join(webRoot, "app.mjs"), "export const ready = true;\n");
-  const config = { home: join(directory, "client"), serverUrl: "http://backend.invalid", token: "test-private-token" };
+  const config = { home: join(directory, "client"), serverUrl: "https://backend.invalid", token: "test-private-token" };
   const calls = [];
   const original = Buffer.from([0, 255, 128, 10, 32]);
   const api = new ApiClient(config, async (url, init) => {
@@ -65,7 +65,7 @@ test("本地界面提供静态模块和会话，凭据留在客户端", async (t
   assert.equal(page.status, 200);
   assert.match(await page.text(), /Cap UI/);
   assert.match(page.headers.get("Content-Security-Policy"), /script-src 'self'/);
-  assert.equal(session.serverUrl, "http://backend.invalid");
+  assert.equal(session.serverUrl, "https://backend.invalid");
   assert.equal(typeof session.csrfToken, "string");
   assert.equal(JSON.stringify(session).includes("test-private-token"), false);
   assert.equal(calls.length, 0);
@@ -182,4 +182,19 @@ test("超限上传在请求体尚未发完时返回413并要求关闭连接", { 
   }
   assert.equal(calls.length, 0);
   assert.deepEqual(await readdir(join(config.home, "uploads")), []);
+});
+
+test("本机 Skill 调用方标记只由委派接口接收", async (t) => {
+  const { app, session, calls } = await fixture(t);
+  const headers = { Authorization: "Bearer caller-session", "X-Capsule-Session": session.csrfToken };
+  for (const [method, path] of [
+    ["GET", "/ui/auth/status"], ["POST", "/ui/auth/logout"], ["GET", "/ui/content?name=file.txt"],
+    ["PUT", "/ui/upload?name=file.txt"], ["GET", "/ui/admin/backup-content?id=archive"],
+    ["GET", "/ui/office/recovery?id=session"],
+  ]) {
+    const response = await fetch(app.url + path, { method, headers });
+    assert.equal(response.status, 403, path);
+    assert.match((await response.json()).error, /Skill 委派/);
+  }
+  assert.equal(calls.length, 0);
 });

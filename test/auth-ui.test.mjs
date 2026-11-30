@@ -98,3 +98,35 @@ test("远端退出成功而本机配置写入失败仍轮换 CSRF，旧页面不
   assert.notEqual((await session()).csrfToken, before.csrfToken);
   assert.equal((await fetch(app.url + "/ui/content?name=private.png&session=" + before.csrfToken)).status, 403);
 });
+
+test("先开始的身份查询结束时，仍由正在登录的请求独占身份切换", { timeout: 5000 }, async (t) => {
+  const { app, authentication, post, session } = await fixture(t);
+  const token = (await session()).csrfToken;
+  const statusStarted = Promise.withResolvers(), finishStatus = Promise.withResolvers();
+  const loginStarted = Promise.withResolvers(), finishLogin = Promise.withResolvers();
+  t.mock.method(authentication, "status", async () => {
+    statusStarted.resolve();
+    await finishStatus.promise;
+    return { authenticated: false };
+  });
+  const login = authentication.login.bind(authentication);
+  t.mock.method(authentication, "login", async (...args) => {
+    loginStarted.resolve();
+    await finishLogin.promise;
+    return login(...args);
+  });
+  const statusRequest = fetch(app.url + "/ui/auth/status");
+  await statusStarted.promise;
+  const loginRequest = post("login", { username: "employee", password: "test-password-1234" }, token);
+  try {
+    await loginStarted.promise;
+    finishStatus.resolve();
+    assert.equal((await statusRequest).status, 200);
+    assert.equal((await fetch(app.url + "/ui/auth/status")).status, 409);
+    assert.equal((await post("logout", {}, token)).status, 409);
+  } finally {
+    finishStatus.resolve();
+    finishLogin.resolve();
+  }
+  assert.equal((await loginRequest).status, 200);
+});

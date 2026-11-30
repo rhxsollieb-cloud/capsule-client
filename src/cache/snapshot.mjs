@@ -1,5 +1,5 @@
 import { lstat } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { git } from "../system/process.mjs";
 import { cacheDirectory } from "./sync.mjs";
 import { withCacheLock } from "./lock.mjs";
@@ -22,7 +22,7 @@ export async function snapshotCachedVersion(config, synced, destination) {
       throw new Error("本地胶囊缓存含未提交改动，请先保留改动后再运行");
     if (await git(["rev-parse", "--verify", synced.commit + "^{commit}"], repository) !== synced.commit)
       throw new Error("运行所需的精确提交不在本地缓存，请重新同步");
-    await git(["clone", "--no-checkout", "--no-hardlinks", "--", repository, destination]);
+    await git(["clone", "--no-checkout", "--no-hardlinks", "--", repository, destination], dirname(destination));
     if (await git(["rev-parse", "--verify", synced.commit + "^{commit}"], destination) !== version.commit)
       throw new Error("运行快照与缓存元数据提交不一致");
     return version;

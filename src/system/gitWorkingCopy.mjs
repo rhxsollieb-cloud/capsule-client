@@ -5,7 +5,12 @@ import { entryPath } from "./paths.mjs";
 import { assertWindowsEntries } from "./windowsPaths.mjs";
 
 export async function assertWorkingTree(repository, message) {
-  const reported = await git(["rev-parse", "--show-toplevel"], repository);
+  let reported;
+  try {
+    reported = await git(["rev-parse", "--show-toplevel"], repository);
+  } catch (cause) {
+    throw new Error(`${message}（${cause.message}）`, { cause });
+  }
   // Git for Windows reports C:/..., while fs.realpath returns the native path.
   if (await realpath(reported) !== await realpath(repository)) throw new Error(message);
 }

@@ -1,8 +1,10 @@
-import { spawn } from "node:child_process";
+import childProcess from "node:child_process";
+import { devNull } from "node:os";
+import { dirname, resolve } from "node:path";
 
 export function execute(command, args, options = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
+    const child = childProcess.spawn(command, args, {
       cwd: options.cwd,
       env: options.env || process.env,
       shell: false,
@@ -46,19 +48,32 @@ export function execute(command, args, options = {}) {
   });
 }
 
-export function gitResult(args, cwd, { check = true } = {}) {
+export function gitResult(args, cwd = process.cwd(), { check = true } = {}) {
   // Only this process may mutate a managed repository while its capsule/cache lock is held.
   // Detached auto-maintenance would outlive fetch and race the following full integrity check.
+  const environment = Object.fromEntries(Object.entries(process.env)
+    .filter(([name]) => !name.toUpperCase().startsWith("GIT_")));
   return execute("git", [
     "-c", "maintenance.auto=false", "-c", "maintenance.autoDetach=false",
     "-c", "gc.auto=0", "-c", "gc.autoDetach=false",
+    "-c", `core.hooksPath=${devNull}`, "-c", "core.fsmonitor=false",
+    "-c", `core.attributesFile=${devNull}`, "-c", `core.excludesFile=${devNull}`,
     "-c", "core.autocrlf=false", "-c", "core.eol=lf",
     ...(process.platform === "win32" ? ["-c", "core.longpaths=true", "-c", "core.filemode=false", "-c", "core.protectNTFS=true"] : []),
     ...args,
   ], {
     cwd,
     check,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: {
+      ...environment,
+      GIT_CONFIG_NOSYSTEM: "1",
+      GIT_CONFIG_GLOBAL: devNull,
+      GIT_ATTR_NOSYSTEM: "1",
+      GIT_ALLOW_PROTOCOL: "file",
+      GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_TERMINAL_PROMPT: "0",
+      GIT_CEILING_DIRECTORIES: dirname(resolve(cwd)),
+    },
   });
 }
 

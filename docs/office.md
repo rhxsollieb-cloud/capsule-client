@@ -12,7 +12,7 @@ CAPSULE_ONLYOFFICE_URL=http://127.0.0.1:8081 npm run ui
 
 本机开发时，Windows PowerShell 可设置 `$env:CAPSULE_ONLYOFFICE_URL = 'http://127.0.0.1:8081'` 后执行 `npm.cmd run ui`。连接远程服务时，在「连接与登录」保存管理员给出的 Office 服务地址，见[远程连接说明](tencent-connection.md)。
 
-默认值为http://127.0.0.1:8081。该值需要与服务端返回的editorUrl一致。Office脚本、连接及编辑器iframe限于该固定来源；iframe另允许127.0.0.1和localhost的HTTP回环端口，以承载本机Skill协作页面。工作台自身脚本不启用inline/eval。文档服务未配置或未就绪时，界面显示实际故障、重试及原件下载入口。
+默认值为http://127.0.0.1:8081。该值需要与服务端返回的 editorUrl 一致。远程编辑器使用 HTTPS，本机回环支持 HTTP。旧配置指向远程 HTTP 时仍可打开工作台并在连接设置中更新 Office 地址，打开文档前会提示修正。Office脚本、连接及编辑器iframe限于该固定来源；iframe另允许127.0.0.1和localhost的HTTP回环端口，以承载本机Skill协作页面。工作台自身脚本不启用inline/eval。文档服务未配置或未就绪时，界面显示实际故障、重试及原件下载入口。
 
 普通服务端Bearer和ONLYOFFICE JWT密钥保留在本地进程；浏览器只获得本次编辑器配置及短期原件票据。具体服务端环境与接口维护于[服务端API契约](../../capsule-server/docs/api.md)。
 

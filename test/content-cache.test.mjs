@@ -18,7 +18,7 @@ async function fixture(t) {
   const home = await mkdtemp(join(tmpdir(), "capsule-content-cache-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const state = { bytes: Buffer.from("first original"), commit: "commit-one", requests: 0, transfers: 0, transferredBytes: 0, allowed: true };
-  const api = new ApiClient({ home, serverUrl: "http://content-cache.test", token: "employee-secret" }, async (url, init) => {
+  const api = new ApiClient({ home, serverUrl: "https://content-cache.test", token: "employee-secret" }, async (url, init) => {
     assert.equal(init.headers.get("Authorization"), "Bearer employee-secret");
     if (!state.allowed) return Response.json({ error: "权限已撤销" }, { status: 403 });
     if (!new URL(url).pathname.endsWith("/content")) return Response.json({ name: "说明.docx", token: "token-" + state.commit, commit: state.commit });

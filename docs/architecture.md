@@ -27,6 +27,12 @@ src/database/从SQLite自身读取表结构，适配带主键的业务行操作�
 
 分段阅读由web/reader.mjs编排，reader-structure.mjs增量识别完整块，reader-pages.mjs负责有界续读，reader-cache.mjs管理当前版本的有限段缓存与相邻历史；read-record.mjs校验页面连续性，不复制整本正文。任意行和锚点通过统一read接口让服务端定位，不在浏览器维护全书索引。workspace-text与Workspace记录在途读取，避免后台轮询重复启动同版本慢读；切换时取消。UI读取断连通过src/ui/read-signal.mjs传给只读API和媒体流，写入与未知结果仍走原回执协议。具体预算与可见行为见[界面说明](ui.md)与[原件缓存](content-cache.md)。
 
+## 扩展一项跨端操作
+
+以移动挂载为例，CLI 的 `src/commands/mounts.mjs` 和工作台的 `src/ui/actions.mjs` 都调用 `src/operations/mounts.mjs` 的 `moveMount`。要修改请求字段或返回语义，先核对[服务端 API 契约](../../capsule-server/docs/api.md)，再修改这一个操作及两处入口的参数声明。CLI 帮助来自 `src/commands/catalog/`。
+
+`src/api/client.mjs` 统一发送 JSON 或流式请求。`src/api/request-policy.mjs` 在网络请求前限定目标、凭据传输和携带租约的路由。新增写入如果受编辑租约保护，要同时核对这份路由表和服务端锁内检查。两端入口一致性可参考 `test/cli-edit-operations.test.mjs`，传输和租约分别见 `test/api-authority.test.mjs`、`test/lease-client.test.mjs`。
+
 ## 同步与运行
 
 src/cache/content.mjs和content-store.mjs维护独立的轻量原件缓存，服务Office解析与本机媒体桥接；不为单文件读取下载整个Git历史。每次用当前凭据条件重验ETag，权限不缓存，登记和LRU位于client.sqlite，字节仅放content-cache/。web/polling.mjs管理纯查询可见性，web/api.mjs只合并进行中的只读请求。具体容量、回收及查询频率唯一维护于[原件缓存与流量](content-cache.md)。
@@ -37,7 +43,7 @@ src/operations/admin.mjs维护员工登录设置、兼容凭据、cap三档权�
 
 缓存按服务端根地址与cap名称隔离。src/cache/lock.mjs先写完唯一claim，再用hardlink原子发布跨进程锁，避免暴露半写身份。同步和运行快照读取共享同一锁；默认最多等待30秒，超时返回409/CACHE_BUSY，不启动另一份同cap传输。取得锁后stat一次，返回提交是本次同步基准，服务端此后仍可能更新。命中缓存仍会联网取得基准并检查完整性，不是离线运行。
 
-同提交命中不下载；本地完整对象已含目标提交时直接复用。校验通过的目标提交保留refs/capsule-cache引用，供历史消费者使用。需要下载时，已有库以通过完整性校验的旧HEAD作base；服务端在有效祖先条件下排除base可达历史，减少旧媒体重复传输，其他情况返回完整包。这不是针对本地全部对象的逐个去重协商。旧服务仅在400/BAD_REQUEST且明确“请求包含不支持的字段”时回退一次无base的只读请求；网络中断、认证及其他错误不自动重试。
+同步要求服务端支持 API v3 的 `GET /api/capsules/:name/bundle?commit=…&base=…`，此接口从服务端提交 `7a67b51` 起支持增量基线。[服务端 API 契约](../../capsule-server/docs/api.md)列有请求和响应格式。首次下载只传目标提交。已有缓存时先检查完整对象，命中可直接复用；需要联网下载时，用已校验的旧 HEAD 作为 base，只发送一次请求。由服务端按祖先关系返回增量包或完整包。下载被拒时向调用方返回原错误，保留原缓存头。已验证提交通过 `refs/capsule-cache` 保留供历史读取。
 
 下载包广告头必须指向目标提交；已有库先验证bundle前置对象，再导入，Git完整性检查覆盖树和blob。写入Git属性前核对仓库、.git及属性路径不是符号链接，并核对实际工作树。脏工作树、忽略的本机文件、损坏对象，以及偏离本次服务端提交且未登记的本地HEAD均停止同步，保留本机内容。
 
@@ -65,7 +71,7 @@ run仅允许code Skill，从精确提交构建工作目录，核对所选版本�
 
 客户端尝试把实际执行结果、工作位置、收集到的stdout/stderr、退出码写入client.sqlite；--log-cap显式选择数据库cap记录cap_run_logs。本机或远端日志保存失败会返回logError并非零退出，不保证失败的那份记录已经持久化，也不自动重新运行工具。环境、依赖与直接CLI调用边界由[skills.md](skills.md)维护。
 
-客户端Git调用在命令级禁用自动维护及后台重打包，不改员工全局Git配置。Git命令退出后不允许另起维护进程越过缓存锁移动pack；完整fsck继续执行，失败保留stdout/stderr诊断并停止同步。缓存空间维护需另行安排受控生命周期，不通过自动重试或忽略校验处理。
+客户端受管 Git 入口在 `src/system/process.mjs`。缓存同步与运行快照传入明确工作目录，Git 的仓库发现到该目录为止。子进程清除宿主的 `GIT_*`，禁用用户和系统 Git 配置、外部钩子、文件系统监视器、全局属性与替换对象，只允许本地文件传输。员工的个人 Git 配置和独立 Skill CLI 环境分别维护。受管命令同时禁用自动维护及后台重打包。Git命令退出后不允许另起维护进程越过缓存锁移动pack；完整fsck继续执行，失败保留stdout/stderr诊断并停止同步。缓存空间维护需另行安排受控生命周期，不通过自动重试或忽略校验处理。
 
 ## 单文件与目录
 

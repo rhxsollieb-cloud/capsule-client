@@ -18,7 +18,7 @@ test("真实服务端与CLI完成写入、挂载、版本同步和本地执行",
   assert.equal(parent.name, "工具");
   await cli("mount", "工具", "/工具");
 
-  const original = await cli("create", "报价工具", "--kind", "code", "--engine", "node", "--entry", "scripts/cli.mjs");
+  const original = await cli("create", "报价工具", "--kind", "code");
   assert.equal(original.kind, "code");
   const source = join(directory, "main.mjs");
   await writeFile(source, "console.log(process.argv.slice(2).map(Number).reduce((a, b) => a + b, 0));\n");
@@ -62,7 +62,7 @@ test("真实服务端与CLI完成写入、挂载、版本同步和本地执行",
   const alternateSource = join(directory, "alternate.mjs");
   await writeFile(alternateSource, "console.log('alternate runtime');\n");
   const alternate = await cli("put", "报价工具", "alternate.mjs", alternateSource, "--token", upgraded.token);
-  await assert.rejects(cli("update", "报价工具", "--engine", "node", "--entry", "alternate.mjs", "--token", alternate.token), /已退役/u);
+  await assert.rejects(cli("update", "报价工具", "--engine", "node", "--entry", "alternate.mjs", "--token", alternate.token), /不支持 --engine/u);
   assert.equal((await cli("stat", original.name)).commit, alternate.commit);
   await writeFile(source, 'import "../alternate.mjs";\n');
   const wrapped = await cli("put", original.name, "scripts/cli.mjs", source, "--token", alternate.token);

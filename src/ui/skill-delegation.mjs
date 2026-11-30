@@ -2,11 +2,29 @@ import { ApiClient } from "../api/client.mjs";
 import { SkillManager } from "../skills/manager.mjs";
 import { uiError } from "./errors.mjs";
 
+export const skillActionFields = Object.freeze({
+  "skill-register": ["name"],
+  "skill-status": ["name"],
+  "skill-start": ["name"],
+  "skill-stop": ["name"],
+});
+
+const delegationHeaders = ["authorization", "x-capsule-server", "x-capsule-connection"];
+
+function hasCaller(headers) {
+  return delegationHeaders.some((key) => Object.hasOwn(headers, key));
+}
+
+export function checkDelegationRoute(request, pathname) {
+  if (pathname.startsWith("/ui/") && pathname !== "/ui/action" && hasCaller(request.headers))
+    throw uiError("调用方凭据仅用于 /ui/action 的本机 Skill 委派", 403);
+}
+
 export function skillActor(request, input, { api, skills, connectionKey }) {
   const header = request.headers.authorization;
-  const isSkill = typeof input.action === "string" && ["skill-register", "skill-status", "skill-start", "skill-stop"].includes(input.action);
+  const isSkill = typeof input.action === "string" && Object.hasOwn(skillActionFields, input.action);
   if (!header) {
-    if (request.headers["x-capsule-server"] || request.headers["x-capsule-connection"])
+    if (hasCaller(request.headers))
       throw Object.assign(uiError("调用方尚未登录，不会借用工作台身份执行 Skill", 401), { code: "LOCAL_LOGIN_REQUIRED" });
     return { api, skills };
   }

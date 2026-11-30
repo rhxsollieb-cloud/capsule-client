@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import manifest from "../package.json" with { type: "json" };
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ApiClient } from "./api/client.mjs";
@@ -20,6 +21,10 @@ export async function main(argv = process.argv.slice(2), env = process.env, io =
   const jsonErrors = cliArgs.includes("--json-errors") || cliArgs.includes("--json-errors=true");
   try {
     assertNodeVersion();
+    if (argv.length === 1 && ["--version", "-v"].includes(argv[0])) {
+      io.stdout.write(manifest.version + "\n");
+      return 0;
+    }
     args = parseArguments(argv);
     if (args.command === "help") { io.stdout.write(help(args.topic, { json: args.helpJson })); return 0; }
     await prepareOutput(args.output);

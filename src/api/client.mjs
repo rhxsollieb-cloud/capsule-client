@@ -3,7 +3,7 @@ import { link, lstat, mkdtemp, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { protectedLeaseRequest } from "../operations/leases.mjs";
+import { authorizeRequest, requestTarget } from "./request-policy.mjs";
 
 async function jsonPayload(response, mutating, redact) {
   try { return await response.json(); }
@@ -31,13 +31,15 @@ export class ApiClient {
   }
   async response(path, init = {}, { allowNotModified = false } = {}) {
     const headers = new Headers(init.headers);
-    if (this.leaseProof && protectedLeaseRequest(path, init.method || "GET")) headers.set("X-Capsule-Lease", this.leaseProof);
-    if (this.config.token) headers.set("Authorization", `Bearer ${this.config.token}`);
-    const mutating = !["GET", "HEAD"].includes(init.method || "GET");
+    const url = requestTarget(this.config.serverUrl, path);
+    const method = (init.method || "GET").toUpperCase();
+    authorizeRequest(url, method, headers, { token: this.config.token, leaseProof: this.leaseProof });
+    const mutating = !["GET", "HEAD"].includes(method);
     let response;
     try {
-      response = await this.fetcher(this.config.serverUrl + path, {
+      response = await this.fetcher(url.href, {
         ...init,
+        method,
         redirect: "manual",
         headers,
         signal: init.signal || AbortSignal.timeout(30000),
@@ -47,7 +49,7 @@ export class ApiClient {
         code: mutating ? "RESULT_UNKNOWN" : "NETWORK_ERROR", ...(mutating ? { uncertain: true } : {}),
       });
     }
-    const notModified = response.status === 304 && allowNotModified === true && ["GET", "HEAD"].includes(init.method || "GET") && headers.has("If-None-Match");
+    const notModified = response.status === 304 && allowNotModified === true && !mutating && headers.has("If-None-Match");
     if (response.status >= 300 && response.status < 400 && !notModified) {
       await response.body?.cancel();
       throw Object.assign(new Error("服务端返回了重定向，客户端只访问已配置的根地址；写入结果请先查询核对，勿重复提交"), { status: 502, code: "SERVER_REDIRECT", ...(mutating ? { uncertain: true } : {}) });

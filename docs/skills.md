@@ -40,7 +40,13 @@ node src/cli.mjs skill-start 工具名称
 node src/cli.mjs skill-stop 工具名称
 ```
 
-注册、状态、启动、停止经稳定本机通道访问客户端：GET /ui/session，再携本机会话校验头POST /ui/action，对应skill-register/status/start/stop。CLI默认连接http://127.0.0.1:5183，设置CAPSULE_UI_PORT时跟随对应端口，可用CAPSULE_CLIENT_URL明确指定本机客户端根地址；无需把服务端Bearer交给Skill。该通道由正在运行的本地图形服务提供，headless的run不依赖图形服务。
+## 本机委派接口
+
+CLI 先通过 `GET /ui/session` 核对服务端地址和本机连接标识，再向 `POST /ui/action` 发送调用方 Bearer 凭据、`X-Capsule-Server`、`X-Capsule-Connection` 和本机会话头。委派仅支持 `skill-register`、`skill-status`、`skill-start`、`skill-stop`。这四个操作均以调用方身份核对目标 cap。其他本机 API 收到委派标记时返回 403。普通内容与管理自动化使用统一服务端 API。
+
+维护入口在 `src/ui/skill-delegation.mjs`。该模块声明委派操作及允许字段，工作台参数校验与委派鉴权共用这份声明。增加 Skill 操作时，在对应的本机管理服务实现行为，并覆盖调用方身份与 cap 可见性的测试。
+
+CLI 默认连接 `http://127.0.0.1:5183`。设置 `CAPSULE_UI_PORT` 时跟随对应端口，也可用 `CAPSULE_CLIENT_URL` 指定工作台根地址。工作台进程提供该接口。独立的 `run` 直接运行 Skill CLI。
 
 人和Agent通过相同用户名密码登录，Agent用CLI login或读取同一配置已有会话；非交互从--password-file文件或-读入密码，不传明文密码argv。前端和Agent CLI默认共享12小时会话及账户权限，run的远端查询和审计使用该身份。身份切换会停止工作台管理的Skill页面；连接、会话保存与草稿规则见[登录说明](login.md)。Skill可读及可运行范围仍由对应身份权限判断，cap统一按非管理员read/edit/none判断，源可读即可下载或复制，none不可读取；权限不是按员工单独设置。
 

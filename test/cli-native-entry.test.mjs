@@ -51,3 +51,13 @@ test("整数选项只接受范围内的十进制值，避免空白和其他数�
   for (const option of ["--offset=", "--offset= ", "--offset=0x10", "--offset=1e2", "--offset=1.0"])
     assert.throws(() => parseArguments(["list", option]), /有效整数/);
 });
+
+test("根命令离线显示发行版本，忽略连接配置", async () => {
+  const { default: manifest } = await import("../package.json", { with: { type: "json" } });
+  for (const flag of ["--version", "-v"]) {
+    const result = await run(process.execPath, [fileURLToPath(entry), flag], {
+      env: { ...process.env, CAPSULE_SERVER_URL: "invalid" },
+    });
+    assert.equal(result.stdout.trim(), manifest.version);
+  }
+});

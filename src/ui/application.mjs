@@ -15,7 +15,7 @@ import { Authentication } from "../operations/auth.mjs";
 import { authRoute } from "./auth.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { ownerProof } from "../skills/peer-session.mjs";
-import { skillActor } from "./skill-delegation.mjs";
+import { checkDelegationRoute, skillActor } from "./skill-delegation.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
 
 export function createUiApplication({
@@ -52,10 +52,11 @@ export function createUiApplication({
   };
   const server = createServer(async (request, response) => {
     let counted = false;
-    const requestApi = api;
+    let requestApi = api;
     try {
       const base = checkRequest(request, server.address().port);
       const url = new URL(request.url, base);
+      checkDelegationRoute(request, url.pathname);
       if (url.pathname === "/ui/skill-owner" && request.method === "GET") {
         const proof = skills.sessions && ownerProof(skills.sessions, url.searchParams.get("id"), url.searchParams.get("challenge"));
         response.writeHead(proof ? 204 : 404, { "Cache-Control": "no-store", ...(proof ? { "X-Skill-Proof": proof } : {}) });
@@ -64,10 +65,11 @@ export function createUiApplication({
       }
       if (url.pathname === "/ui/session" && request.method === "GET")
         return json(response, 200, { csrfToken, connectionKey: authentication.store.key, serverUrl: config.serverUrl, officeEditorUrl: config.officeEditorUrl || "http://127.0.0.1:8081" });
-      if (url.pathname.startsWith("/ui/auth/")) {
-        if (changingIdentity) throw uiError("本机正在切换连接或身份，请稍后重试", 409);
-        if (request.method === "POST") checkSession(request, csrfToken);
-        changingIdentity = request.method === "POST";
+      if (changingIdentity && url.pathname.startsWith("/ui/")) throw uiError("本机正在切换连接或身份，请稍后重试", 409);
+      const authRequest = url.pathname.startsWith("/ui/auth/");
+      if (authRequest && request.method === "POST") {
+        checkSession(request, csrfToken);
+        changingIdentity = true;
         try { return await authRoute(request, response, url, { authentication, beforeChange, changed }); }
         catch (error) {
           if (error.identityChanged) changed();
@@ -76,12 +78,12 @@ export function createUiApplication({
         }
         finally { changingIdentity = false; }
       }
-      if (changingIdentity && url.pathname.startsWith("/ui/")) throw uiError("本机正在切换连接或身份，请稍后重试", 409);
       if (["/ui/content", "/ui/office/recovery", "/ui/admin/backup-content"].includes(url.pathname)) {
         checkSession({ headers: { "x-capsule-session": request.headers["x-capsule-session"] || url.searchParams.get("session") } }, csrfToken);
         url.searchParams.delete("session");
       }
       if (url.pathname.startsWith("/ui/")) { activeRequests++; counted = true; }
+      if (authRequest) return await authRoute(request, response, url, { authentication });
       if (url.pathname === "/ui/action") {
         if (request.method !== "POST") throw uiError("该接口需要POST", 405);
         checkSession(request, csrfToken);
@@ -91,6 +93,7 @@ export function createUiApplication({
           skills.shared.ownerIPv6 = server.address().family === "IPv6";
         }
         const actor = skillActor(request, input, { api, skills, connectionKey: authentication.store.key });
+        requestApi = actor.api;
         const reading = ["read", "details"].includes(input.action) ? browserReadSignal(request, response, { timeoutMs: 120000 }) : null;
         try {
           return json(response, 200, await performAction(actor.api, input, { skills: actor.skills, lease: request.headers["x-capsule-lease"], signal: reading?.signal }));

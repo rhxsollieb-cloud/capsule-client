@@ -46,11 +46,11 @@ test("管理CLI通过同服务器及profile的本机通道以调用方会话复�
   assert.equal(calls.some((call) => call.url.href.includes("private-server-token") || call.options.body?.includes("private-server-token")), false);
 });
 
-test("通用运行入口有明确退役诊断，旧参数仅接受skill固定值", () => {
-  assert.throws(() => parseArguments(["create", "工具", "--kind", "code", "--engine", "node", "--entry", "main.mjs"]), /已退役/u);
-  assert.throws(() => parseArguments(["update", "工具", "--engine", "python", "--entry", "scripts/cli.mjs", "--token", "version"]), /已退役/u);
-  assert.deepEqual(parseArguments(["create", "工具", "--kind", "code", "--engine", "node", "--entry", "scripts/cli.mjs"]).values,
-    { kind: "code", engine: "node", entry: "scripts/cli.mjs" });
+test("Skill 创建使用固定入口，已退役的运行参数在解析时拒绝", () => {
+  assert.deepEqual(parseArguments(["create", "工具", "--kind", "code"]).values, { kind: "code" });
+  for (const command of ["create", "update"])
+    for (const [flag, value] of [["--engine", "node"], ["--entry", "scripts/cli.mjs"]])
+      assert.throws(() => parseArguments([command, "工具", flag, value]), { code: "CLI_UNKNOWN_OPTION" });
   assert.throws(() => parseArguments(["convert-skill", "工具"]), /--token/u);
 });
 
@@ -88,7 +88,7 @@ test("未登录 CLI 不会借用已打开的工作台身份", async (t) => {
 
 test("显式转换使用统一skill接口和原token，不把非法runtime静默当skill", async () => {
   const calls = [];
-  const api = new ApiClient({ serverUrl: "http://server.invalid", token: "private-token" }, async (url, init) => {
+  const api = new ApiClient({ serverUrl: "https://server.invalid", token: "private-token" }, async (url, init) => {
     calls.push({ url: new URL(url), method: init.method, body: JSON.parse(init.body) });
     return Response.json({ name: "旧代码", runtime: { engine: "node", entry: "scripts/cli.mjs" }, token: "converted", eventId: "conversion" });
   });

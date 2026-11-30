@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { secureServiceUrl } from "./connection/transport.mjs";
 import { defaultClientHome } from "./system/clientHome.mjs";
 
 export function configuration(env = process.env, { profile, human = false } = {}) {
@@ -39,6 +40,11 @@ export function officeOrigin(value) {
   if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.search || url.hash || !["", "/"].includes(url.pathname))
     throw new Error("ONLYOFFICE地址需要HTTP/HTTPS根地址，不能包含凭据或查询参数");
   return url.origin;
+}
+
+export function officeScriptOrigin(config) {
+  const url = new URL(officeOrigin(config.officeEditorUrl || "http://127.0.0.1:8081"));
+  return secureServiceUrl(url) ? url.origin : undefined;
 }
 
 export function assertNodeVersion() {

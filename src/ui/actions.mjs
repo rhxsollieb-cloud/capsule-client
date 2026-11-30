@@ -14,6 +14,7 @@ import { heartbeatActivity, readActivity, releaseActivity } from "../operations/
 import { adminFields, adminOperation } from "../operations/admin.mjs";
 import { leasedApi, leaseOperation } from "../operations/leases.mjs";
 import { copyCapsule } from "../operations/copy.mjs";
+import { skillActionFields } from "./skill-delegation.mjs";
 
 const protectedActions = new Set(["save-details", "office-open", "office-save", "office-write", "table-write", "save", "edit", "update", "write", "delete", "revert", "convert-skill"]);
 
@@ -62,10 +63,7 @@ const allowed = {
   revert: ["name", "commit", "token"],
   run: ["name", "args", "logCap"],
   sync: ["name"],
-  "skill-register": ["name"],
-  "skill-status": ["name"],
-  "skill-start": ["name"],
-  "skill-stop": ["name"],
+  ...skillActionFields,
   "convert-skill": ["name", "token"],
 };
 
@@ -102,7 +100,7 @@ export async function performAction(api, input, { skills, lease, signal } = {}) 
   if (fields.includes("mountsToken") && (typeof value.mountsToken !== "string" || !value.mountsToken))
     throw uiError("请先读取清除预览取得挂载版本");
   const { action } = input;
-  if (action.startsWith("skill-")) {
+  if (Object.hasOwn(skillActionFields, action)) {
     const method = action.slice("skill-".length);
     if (!skills || typeof skills[method] !== "function") throw uiError("本机skill管理服务尚未启动，请先启动客户端界面服务", 503);
     const identity = await api.json("/api/access/me");

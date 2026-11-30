@@ -1,3 +1,4 @@
+import childProcess from "node:child_process";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
@@ -82,17 +83,15 @@ test("同步即使仓库配置强制自动GC也不会启动脱锁后台维护，
   for (const [key, value] of [["maintenance.auto", "true"], ["maintenance.autoDetach", "true"], ["gc.auto", "1"], ["gc.autoPackLimit", "1"], ["gc.autoDetach", "true"]])
     await git(["config", key, value], first.repository);
   const trace = join(directory, "git-maintenance.jsonl");
-  const previous = process.env.GIT_TRACE2_EVENT;
-  process.env.GIT_TRACE2_EVENT = trace;
-  let latest;
-  try {
-    latest = await update("second\n");
-    await synchronize(api, "工具");
-  } finally {
-    if (previous === undefined) delete process.env.GIT_TRACE2_EVENT;
-    else process.env.GIT_TRACE2_EVENT = previous;
-  }
+  const spawn = childProcess.spawn;
+  t.mock.method(childProcess, "spawn", (command, args, options) => {
+    if (command !== "git") return spawn(command, args, options);
+    return spawn(command, args, { ...options, env: { ...options.env, GIT_TRACE2_EVENT: trace } });
+  });
+  const latest = await update("second\n");
+  await synchronize(api, "工具");
   const events = (await readFile(trace, "utf8")).trim().split("\n").map((line) => JSON.parse(line));
+  assert.ok(events.some((event) => event.event === "cmd_name" && event.name === "fetch"));
   assert.equal(events.some((event) => event.event === "child_start" && event.argv?.some((value) => ["maintenance", "gc", "repack"].includes(value))), false);
   const retained = (await readdir(packs)).filter((name) => name.endsWith(".pack"));
   assert.ok(originalPacks.every((name) => retained.includes(name)));
@@ -189,40 +188,20 @@ test("完整旧HEAD作为base请求并验证增量bundle，新版不重复传旧
   assert.deepEqual(await readFile(join(second.repository, "media.bin")), await readFile(join(repository, "media.bin")));
 });
 
-test("仅旧server明确拒绝base未知字段时回退一次full，其他失败不重试", async (t) => {
+test("增量下载被拒时保留原错误和已登记版本，只发送一次带基线的请求", async (t) => {
   const { api, update } = await repositoryFixture(t, "old\n");
-  let reads = 0;
-  const json = api.json, download = api.download;
-  api.json = async (...args) => { reads++; return json(...args); };
-  await synchronize(api, "工具");
-  await update("new\n");
+  const first = await synchronize(api, "工具");
+  const target = await update("new\n");
   const requests = [];
-  api.download = async (path, destination) => {
+  const failure = Object.assign(new Error("请求包含不支持的字段"), { status: 400, code: "BAD_REQUEST" });
+  api.download = async (path) => {
     requests.push(path.query);
-    if (path.query.base) throw Object.assign(new Error("请求包含不支持的字段"), { status: 400, code: "BAD_REQUEST" });
-    return download(path, destination);
+    throw failure;
   };
-  const updated = await synchronize(api, "工具");
-  assert.equal(requests.length, 2);
-  assert.ok(requests[0].base);
-  assert.equal(requests[1].base, undefined);
-  assert.equal(requests[0].commit, requests[1].commit);
-  assert.equal(reads, 2, "不应为兼容性额外查询health或重读stat");
-  await update("third\n");
-  const failures = [
-    Object.assign(new Error("其他输入错误"), { status: 400, code: "BAD_REQUEST" }),
-    Object.assign(new Error("请求包含不支持的字段"), { status: 400, code: "OTHER" }),
-    Object.assign(new Error("请求包含不支持的字段"), { status: 503, code: "BAD_REQUEST" }),
-    Object.assign(new Error("请求包含不支持的字段"), { status: 401, code: "UNAUTHORIZED" }),
-    Object.assign(new Error("connection interrupted"), { code: "NETWORK_ERROR" }),
-  ];
-  for (const failure of failures) {
-    let attempts = 0;
-    api.download = async () => { attempts++; throw failure; };
-    await assert.rejects(synchronize(api, "工具"), (error) => error === failure);
-    assert.equal(attempts, 1);
-    assert.equal(await git(["rev-parse", "HEAD"], updated.repository), updated.commit);
-  }
+  await assert.rejects(synchronize(api, "工具"), (error) => error === failure);
+  assert.deepEqual(requests, [{ commit: target, base: first.commit }]);
+  assert.equal(await git(["rev-parse", "HEAD"], first.repository), first.commit);
+  assert.deepEqual(await cacheRows(api.config), { head: first.commit, versions: [first.commit] });
 });
 
 test("已有缓存的下载失败及SQLite发布失败均保留旧HEAD，重试复用已验证对象", async (t) => {

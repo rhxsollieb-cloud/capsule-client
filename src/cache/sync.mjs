@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, rename, rm } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { git, gitResult } from "../system/process.mjs";
 import { assertWorkingTree, prepareWorkingCopy, validateCheckoutTree } from "../system/gitWorkingCopy.mjs";
 import { capsuleName } from "../system/paths.mjs";
@@ -61,20 +61,15 @@ async function hasCommit(repository, commit) {
 }
 
 async function importBundle(api, capsule, bundle, target, present, base) {
-  try { await api.download(api.path(capsule.name, "bundle", { commit: capsule.commit, ...(base ? { base } : {}) }), bundle); }
-  catch (error) {
-    // Only an old server's explicit unknown-field response permits this read-only full-bundle retry.
-    if (!base || error.status !== 400 || error.code !== "BAD_REQUEST" || !error.message?.includes("请求包含不支持的字段")) throw error;
-    await api.download(api.path(capsule.name, "bundle", { commit: capsule.commit }), bundle);
-  }
-  const heads = (await git(["bundle", "list-heads", bundle], present ? target : undefined)).split("\n");
+  await api.download(api.path(capsule.name, "bundle", { commit: capsule.commit, base }), bundle);
+  const heads = (await git(["bundle", "list-heads", bundle], present ? target : dirname(bundle))).split("\n");
   if (!heads.length || heads.some((line) => line.split(" ")[0] !== capsule.commit))
     throw new Error("下载包未指向服务端指定的精确提交，同步已停止");
   if (present) {
     await git(["bundle", "verify", bundle], target);
     await git(["fetch", "--no-tags", bundle, capsule.commit], target);
   }
-  else await git(["clone", "--no-checkout", "--", bundle, target]);
+  else await git(["clone", "--no-checkout", "--", bundle, target], dirname(target));
 }
 
 export async function synchronize(api, name, { kind } = {}) {

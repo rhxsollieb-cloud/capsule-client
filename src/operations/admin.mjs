@@ -5,7 +5,7 @@ export const adminFields = Object.freeze({
   me: [], users: page, "user-create": ["name", "role", "enabled", "username", "password"],
   "user-update": ["id", "revision", "name", "role", "enabled", "username", "password"],
   credentials: ["userId", ...page], "credential-create": ["userId", "label"],
-  "credential-revoke": ["id", "revision"], grants: ["name"],
+  "credential-revoke": ["id", "revision"],
   "cap-access": ["name", "revision", "permission"],
   audit: ["name", "operation", "outcome", ...page],
   backups: page, "backup-create": ["label"], "backup-inspect": ["id"],
@@ -43,10 +43,9 @@ export async function adminOperation(api, operation, input = {}) {
   if (operation === "credentials") return query(api, "/api/access/credentials", value);
   if (operation === "credential-create") return api.json("/api/access/credentials", "POST", value);
   if (operation === "credential-revoke") return api.json(`/api/access/credentials/${identifier(value.id)}`, "DELETE", without(value, "id"));
-  if (["grants", "cap-access"].includes(operation)) {
+  if (operation === "cap-access") {
     const name = capsuleName(value.name);
     const path = api.path(name, "access");
-    if (operation === "grants") return api.json(path);
     if (value.permission === undefined) {
       if (value.revision !== undefined) throw invalid("修改权限需要permission与revision；只读查询不传revision");
       return api.json(path);

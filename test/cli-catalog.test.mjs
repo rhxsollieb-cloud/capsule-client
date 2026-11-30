@@ -51,13 +51,13 @@ test("机器错误保留HTTP状态、事件和未知提交结果，凭据不输�
     return Response.json({ error: "version private-token", code: "VERSION_CONFLICT", eventId: "receipt" }, { status: 409 });
   });
   const first = capture();
-  assert.equal(await main(["stat", "正文.txt", "--json-errors"], { CAPSULE_SERVER_URL: "http://backend.invalid", CAPSULE_TOKEN: "private-token" }, first.io), 1);
+  assert.equal(await main(["stat", "正文.txt", "--json-errors"], { CAPSULE_SERVER_URL: "https://backend.invalid", CAPSULE_TOKEN: "private-token" }, first.io), 1);
   assert.deepEqual(JSON.parse(first.output.stdout).error, { message: "version [凭据已隐藏]", code: "VERSION_CONFLICT", status: 409, command: "stat", eventId: "receipt" });
   assert.equal(calls, 1);
   assert.equal(first.output.stderr.includes("private-token"), false);
   t.mock.method(globalThis, "fetch", async () => { calls++; throw new Error("connection private-token"); });
   const second = capture();
-  assert.equal(await main(["create", "正文.txt", "--json-errors"], { CAPSULE_SERVER_URL: "http://backend.invalid", CAPSULE_TOKEN: "private-token" }, second.io), 1);
+  assert.equal(await main(["create", "正文.txt", "--json-errors"], { CAPSULE_SERVER_URL: "https://backend.invalid", CAPSULE_TOKEN: "private-token" }, second.io), 1);
   const error = JSON.parse(second.output.stdout).error;
   assert.equal(error.code, "RESULT_UNKNOWN");
   assert.equal(error.uncertain, true);
@@ -73,7 +73,7 @@ test("配置前参数错误也隐藏已知凭据，Skill参数不能开启宿主
     assert.equal(await main(args, { CAPSULE_TOKEN: "private-token" }, io), 1);
     assert.equal(output.stdout.includes("private-token"), false);
     assert.equal(output.stderr.includes("private-token"), false);
-    if (machine) assert.equal(JSON.parse(output.stdout).error.code, "CLI_ERROR");
+    if (machine) assert.equal(JSON.parse(output.stdout).error.code, "CLI_UNKNOWN_COMMAND");
   }
   const { output, io } = capture();
   assert.equal(await main(["run", "--", "--json-errors"], {}, io), 1);

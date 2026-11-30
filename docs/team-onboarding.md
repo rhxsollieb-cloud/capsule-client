@@ -33,6 +33,8 @@ npm.cmd ci
 npm.cmd run ui
 ```
 
+更新后可在克隆目录执行 `node src/cli.mjs --version` 核对本机客户端版本。此命令也适用于解压安装。
+
 macOS 和 Linux 将 `npm.cmd` 换成 `npm`。更新只做快进，先保留自己的源码修改，遇到分支分叉时按提示核对。在追踪 `origin/main` 的本地 `main` 上，`git pull --ff-only` 也是更新方式。以前克隆了开发分支的同事先运行 `git fetch origin`，再用 `git switch main` 切换。若尚无本地 `main`，用 `git switch --track origin/main` 创建追踪分支。
 
 ## 备选安装 ZIP

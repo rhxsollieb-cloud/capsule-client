@@ -1,5 +1,4 @@
 import { commandDefinition, optionDefinitions } from "./catalog.mjs";
-import { presentationOptions } from "./catalog/options.mjs";
 import { validateValues } from "./validation.mjs";
 
 function parseHelp(rest) {
@@ -20,12 +19,11 @@ function optionValue(key, parameter, definition) {
   return parameter;
 }
 
-function presentation(values, command) {
+function presentation(values) {
   const output = {};
   for (const [flag, key] of [["fields", "fields"], ["raw", "raw"], ["max-chars", "maxChars"], ["out", "outFile"], ["json-errors", "jsonErrors"]]) {
     if (values[flag] !== undefined) { output[key] = values[flag]; delete values[flag]; }
   }
-  if (output.raw && !["read", "details", "guide"].includes(command)) throw new Error("--raw仅支持read/details/guide主题正文");
   if (output.raw && (output.fields !== undefined || output.outFile !== undefined)) throw new Error("--raw不能同时使用--fields或--out");
   if (output.fields !== undefined) {
     const fields = output.fields.split(",").map((field) => field.trim());
@@ -60,7 +58,8 @@ export function parseArguments(argv) {
     if (!value.startsWith("--")) { positional.push(value); continue; }
     const split = value.indexOf("=");
     const key = value.slice(2, split < 0 ? undefined : split);
-    if (!Object.hasOwn(definitions, key)) throw new Error(`命令 ${command} 不支持 --${key}`);
+    if (!Object.hasOwn(definitions, key))
+      throw Object.assign(new Error(`命令 ${command} 不支持 --${key}。使用 capsule help ${command} 查看参数`), { code: "CLI_UNKNOWN_OPTION" });
     if (Object.hasOwn(values, key)) throw new Error(`参数 --${key} 重复`);
     const option = definitions[key];
     if (option.type === "boolean") {
@@ -78,8 +77,7 @@ export function parseArguments(argv) {
   const [min, max] = definition.arity;
   if (positional.length < min || positional.length > max)
     throw new Error(`命令 ${command} 需要 ${min === max ? min : `${min}–${max}`} 个位置参数`);
-  const output = presentation(values, command);
-  for (const key of Object.keys(values)) if (Object.hasOwn(presentationOptions, key)) delete values[key];
+  const output = presentation(values);
   validateValues(command, values, positional);
   return { command, positional, values, runtimeArgs, ...(Object.keys(output).length ? { output } : {}) };
 }
