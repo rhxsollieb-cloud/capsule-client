@@ -4,11 +4,13 @@ import { KnowledgeTree } from "./tree.mjs";
 import { Inspector } from "./inspector.mjs";
 import { Workspace } from "./workspace.mjs";
 import { Dialogs } from "./dialogs.mjs";
+import { mergeDialog } from "./downloads.mjs";
 import { EventPanel } from "./panel.mjs";
 import { node, replace } from "./dom.mjs";
 import { initializeTheme } from "./theme.mjs";
 import { LibraryShell } from "./shell.mjs";
 import { LibraryManagement } from "./library-management.mjs";
+import { renameProjection } from "./rename-dialog.mjs";
 import { Administration } from "./admin.mjs";
 import { canCreate, currentIdentity, setIdentity } from "./permissions.mjs";
 import { startPolling } from "./polling.mjs";
@@ -40,6 +42,7 @@ function onError(error) {
 
 const inspector = new Inspector({
   onSaved: (cap) => workspace.saved(cap), onError,
+  onRename: (item) => management.open("rename", item).catch(onError),
   getDraft: (name, entry) => workspace.editor.drafts.get(workspace.editor.key(name, entry === name ? undefined : entry)),
   onEdit: async (record) => {
     await tree.chooseFromOverview(record);
@@ -99,7 +102,9 @@ const workspace = new Workspace({
   onChanged: () => tree.refresh(),
   onCreate: create,
   onCopyPath: copyPath,
+  onMergeDownload: (item) => mergeDialog(dialogs, item),
   onCopy: (cap) => dialogs.copy(cap),
+  onRename: (item) => management.open("rename", item),
   onRun: (cap, dirty) => dialogs.run(cap, dirty),
   onRevert: (cap, target, dirty) => dialogs.revert(cap, target, dirty),
   onUpload: (cap, entry) => dialogs.upload(cap, entry, async (saved) => {
@@ -111,6 +116,12 @@ const workspace = new Workspace({
 const management = new LibraryManagement({
   dialogs,
   draftState: (name) => workspace.draftState(name),
+  finishOffice: (name) => workspace.finishOfficeForRename(name),
+  onRenamed: async (result) => {
+    const { paths, update } = renameProjection(result);
+    await Promise.all([tree.renamed(paths, update), workspace.renamed(result.previousName, update)]);
+    notify(`已改名为 ${result.name}，更新了 ${paths.size} 个位置`);
+  },
   onPending: (event) => panel.watch(event),
   onUnlinked: async (item) => {
     workspace.unlinked(item);
@@ -129,6 +140,7 @@ const tree = new KnowledgeTree(document.getElementById("tree"), {
   onManage: (operation, item) => operation === "properties" ? inspector.open(item)
     : operation === "copy" ? dialogs.copy(item)
     : operation === "copy-path" ? copyPath(item.path)
+    : operation === "merge-download" ? mergeDialog(dialogs, item)
     : management.open(operation, item),
 });
 transfers.bindOuter(tree.element, {

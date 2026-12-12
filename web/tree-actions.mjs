@@ -1,7 +1,8 @@
 import { button } from "./dom.mjs";
+import { downloadItems } from "./downloads.mjs";
 import { icon } from "./icons.mjs";
 import { ActionMenu } from "./menu.mjs";
-import { canCreate, canEdit } from "./permissions.mjs";
+import { canCreate, canEdit, canManage } from "./permissions.mjs";
 
 export class TreeActions {
   constructor(element, { onManage, onError, label = "知识节点操作", commands }) {
@@ -12,12 +13,14 @@ export class TreeActions {
     const item = this.current;
     return [
       { label: "属性", icon: "info", action: () => this.onManage("properties", item) },
+      { label: "重命名…", disabled: !canEdit(item), action: () => this.onManage("rename", item) },
       ...(item.path ? [{ label: "复制路径", icon: "copy", action: () => this.onManage("copy-path", item) }] : []),
       { label: "复制为新 cap…", disabled: !canCreate(), action: () => this.onManage("copy", item) },
+      ...downloadItems(item, undefined, () => this.onManage("merge-download", item)),
       { separator: true },
       { label: "断开当前挂载…", disabled: !item.path || !canEdit(item), action: () => this.onManage("unlink", item) },
       { separator: true },
-      { label: "清除整个 cap…", danger: true, disabled: !canEdit(item), action: () => this.onManage("delete", item) },
+      { label: "清除整个 cap…", danger: true, disabled: !canManage() || !canEdit(item), action: () => this.onManage("delete", item) },
     ];
   }
   bind(row, item, mounted) {

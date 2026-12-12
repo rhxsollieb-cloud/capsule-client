@@ -60,6 +60,57 @@ const preview = (name, extra = {}) => ({ name, token: `${name}-version`, mountsT
 const confirmation = (view) => find(view.fields, (element) => element.tag === "input");
 const submitButton = (view) => find(view.actions, (element) => element.type === "submit");
 
+test("重命名先核对全部位置，修改目标后重新预演，双击只提交一次", async (t) => {
+  const saved = [];
+  const { manager, views, calls } = fixture(t, (input) => {
+    if (input.action === "rename-preview") return { name: input.name, targetName: input.to, token: "body", mountsToken: "paths",
+      affectedPositions: [{ from: "/原文.md/图片", path: "/" + input.to + "/图片", name: "图片" }], canApply: true, blockedReasons: [] };
+    return { name: input.preview.targetName, previousName: input.preview.name, eventId: "receipt", movedPositions: input.preview.affectedPositions };
+  }, { onRenamed: (result) => saved.push(result) });
+  await manager.open("rename", { name: "原文.md", kind: "markdown" });
+  const [view] = views;
+  const name = confirmation(view);
+  assert.equal(submitButton(view).disabled, true);
+  for (const target of ["初稿.md", "定稿.md"]) {
+    name.value = target;
+    await name.dispatch("input");
+    await view.form.dispatch("submit");
+    assert.equal(submitButton(view).textContent, "确认重命名");
+    assert.ok(find(view.fields, (el) => el.textContent === "/原文.md/图片 → /" + target + "/图片"));
+  }
+  await Promise.all([view.form.dispatch("submit"), view.form.dispatch("submit")]);
+  assert.deepEqual(calls.map((call) => call.action), ["rename-preview", "rename-preview", "rename"]);
+  assert.equal(calls.at(-1).preview.mountsToken, "paths");
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].name, "定稿.md");
+});
+
+test("改名保留未保存草稿，编辑会话阻塞时只允许重新预览，未知提交不重试", async (t) => {
+  let dirty = true, busy = true;
+  const { manager, views, calls } = fixture(t, (input) => {
+    if (input.action === "rename-preview") return { name: input.name, targetName: input.to, canApply: !busy,
+      affectedPositions: [], blockedReasons: busy ? ["Office 编辑未关闭"] : [] };
+    return Response.json({ error: "超时", uncertain: true, eventId: "e1" }, { status: 502 });
+  }, { draftState: () => ({ dirty }) });
+  await manager.open("rename", { name: "文件.docx", kind: "word" });
+  const [view] = views;
+  confirmation(view).value = "新文件.docx";
+  await confirmation(view).dispatch("input");
+  await view.form.dispatch("submit");
+  assert.equal(calls.length, 0);
+  assert.match(view.error.textContent, /未保存/);
+  dirty = false;
+  await view.form.dispatch("submit");
+  assert.match(view.error.textContent, /Office/);
+  busy = false;
+  await view.form.dispatch("submit");
+  await view.form.dispatch("submit");
+  await view.form.dispatch("submit");
+  assert.equal(submitButton(view).disabled, true);
+  assert.match(view.error.textContent, /e1.*不要重复/);
+  assert.deepEqual(calls.map((call) => call.action), ["rename-preview", "rename-preview", "rename"]);
+});
+
 test("清除预览有阻止原因或子挂载时不提供提交入口", async (t) => {
   const { manager, views, calls } = fixture(t, () => preview("资料包", { blockedBy: [{ name: "子cap", path: "/资料包/子cap" }], blockedReasons: ["Office会话仍在编辑"] }));
   await manager.open("delete", { name: "资料包" });

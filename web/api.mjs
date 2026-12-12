@@ -88,7 +88,7 @@ export function sessionUrl(path, values) {
 export function rebindSessionUrls(root = globalThis.document, baseUrl = globalThis.location?.href || "http://capsule.local/") {
   if (csrfToken === undefined || !root?.querySelectorAll) return 0;
   const origin = new URL(baseUrl).origin;
-  const paths = new Set(["/ui/content", "/ui/office/recovery", "/ui/admin/backup-content"]);
+  const paths = new Set(["/ui/content", "/ui/archive", "/ui/office/recovery", "/ui/admin/backup-content"]);
   let changed = 0;
   for (const element of root.querySelectorAll("[src], [href]")) {
     for (const attribute of ["src", "href"]) {

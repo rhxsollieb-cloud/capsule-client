@@ -4,6 +4,8 @@
 .cap-properties .dialog-header > h2 { flex: 1; }
 .cap-properties .activity-indicator { max-width: min(300px, 45vw); }
 .property-fields { display: flex; flex-direction: column; gap: 16px; min-height: 0; overflow: auto; padding: 16px; }
+.property-name-row { display: flex; align-items: flex-end; flex-wrap: wrap; gap: 8px; }
+.property-name-row .field { flex: 1 1 160px; min-width: 0; }
 .property-summary { resize: vertical; min-height: 56px; }
 .property-dynamic { display: flex; flex-direction: column; gap: 16px; }
 .property-detail-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; }

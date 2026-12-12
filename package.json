@@ -39,11 +39,13 @@
     }
   },
   "dependencies": {
+    "client-zip": "2.6.0",
     "docx": "9.15.3",
     "dompurify": "3.4.17",
     "exceljs": "4.4.0",
     "mammoth": "1.13.0",
     "markdown-it": "15.0.3",
+    "mermaid": "11.17.2",
     "parse5": "8.0.0",
     "saxes": "6.0.0",
     "tabulator-tables": "6.7.1",

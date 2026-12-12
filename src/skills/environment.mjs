@@ -1,3 +1,5 @@
+import { fileURLToPath } from "node:url";
+
 export function skillEnvironment(values = {}) {
   const environment = {};
   const privateKeys = new Set(["CAPSULE_TOKEN", "CAPSULE_LEASE_TOKEN", "CAPSULE_ONLYOFFICE_JWT_SECRET"]);
@@ -8,5 +10,6 @@ export function skillEnvironment(values = {}) {
         environment[process.platform === "win32" ? normalized : key] = value;
     }
   }
+  environment.CAPSULE_CLIENT_CLI = fileURLToPath(new URL("../cli.mjs", import.meta.url));
   return environment;
 }

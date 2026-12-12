@@ -102,3 +102,21 @@ test("分页的小文档明确完整载入后才能编辑，保存保留末段�
   expect(record.body).toBe(updated);
   expect(record.lines.truncated).toBe(false);
 });
+
+test("Mermaid 思维导图显示为本地图像，错误语法和普通代码仍可阅读", async ({ page, app }) => {
+  const body = [
+    "# 逐镜复刻", "```mermaid", "mindmap", "  root((逐镜复刻与复审))",
+    "    原片与分镜", "      1.1 固定脚本下载原片", "    当前镜视频", "      3.3 验片，退回后复审", "```",
+    "```mermaid", "此处没有有效图表", "```", "```text", "普通代码", "```",
+  ].join("\n");
+  const cap = await book(app, body);
+  await login(page, app, app.editor);
+  await selectCap(page, cap.name);
+  const article = page.locator("#content article");
+  const diagram = article.getByRole("img", { name: "Mermaid 图表" });
+  await expect(diagram).toBeVisible();
+  expect(await diagram.evaluate((image) => image.complete && image.naturalWidth > 0)).toBe(true);
+  await expect(article.locator("code.language-mermaid")).toHaveText("此处没有有效图表\n");
+  await expect(article.locator("code.language-text")).toHaveText("普通代码\n");
+  await expect(article.locator(".error-message")).toContainText("Mermaid 图表未能渲染");
+});

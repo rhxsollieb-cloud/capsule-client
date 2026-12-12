@@ -4,6 +4,8 @@ import { node } from "./dom.mjs";
 import { capsuleEntry, embeddedKind } from "./markdown-paths.mjs";
 import { exceedsMarkdownBudget, exceedsMarkdownBytes } from "./markdown-budget.mjs";
 
+import { renderMermaid } from "./markdown-mermaid.mjs";
+
 const parser = markdownit({ html: true, linkify: false, typographer: false });
 const safeHtml = (source) => DOMPurify.sanitize(source, {
   ALLOWED_TAGS: ["table", "caption", "thead", "tbody", "tfoot", "tr", "th", "td", "br", "a"],
@@ -113,5 +115,6 @@ export function renderMarkdown(body, context = {}) {
     table.replaceWith(scroll);
     scroll.append(table);
   }
+  for (const code of article.querySelectorAll("pre > code.language-mermaid")) renderMermaid(code);
   return article;
 }

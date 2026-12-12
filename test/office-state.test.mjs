@@ -70,3 +70,19 @@ test("未知保存响应保留原generation与pending，迟到确认不会抹掉
   assert.equal(view.state.dirty, true);
   assert.equal(view.state.cap.token, "confirmed");
 });
+
+test("旧的 Office 无变化回执无法确认下一次保存，也不能回退已确认版本", () => {
+  const state = new OfficeState({ token: "first" });
+  const prior = { status: "saved", saveVersion: 1, unchanged: true, result: { token: "first" } };
+  state.receive(prior);
+  state.changed(true);
+  state.changed(false);
+  state.beginSave();
+  state.receive(prior);
+  assert.equal(state.dirty, true);
+  assert.equal(state.saving, true);
+  state.receive({ status: "saved", saveVersion: 2, result: { token: "second" } });
+  state.receive(prior);
+  assert.equal(state.cap.token, "second");
+  assert.equal(state.hasDirty(), false);
+});

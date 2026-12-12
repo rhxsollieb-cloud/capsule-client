@@ -5,6 +5,7 @@ import { synchronize } from "../cache/sync.mjs";
 import { execute } from "../system/process.mjs";
 import { prepareRun } from "./snapshot.mjs";
 import { saveRun } from "./logs.mjs";
+import { productionReceiptPath, publishProductionReceipt } from "./productionJournal.mjs";
 import { saveRemoteRun } from "./remoteLogs.mjs";
 import { skillPaths } from "../storage/paths.mjs";
 import { skillEnvironment } from "../skills/environment.mjs";
@@ -13,7 +14,7 @@ import { readRegistration } from "../skills/registry.mjs";
 const activeInterfaceStates = new Set(["running", "starting", "stopping", "unknown"]);
 
 async function recordResult(api, result, logCap) {
-  const errors = {};
+  const errors = result.logError || {};
   let localSaved = false;
   try {
     const saved = await saveRun(api.config.home, result);
@@ -43,7 +44,7 @@ async function recordResult(api, result, logCap) {
   return result;
 }
 
-export async function runCapsule(api, name, args = [], { logCap } = {}) {
+export async function runCapsule(api, name, args = [], { logCap, journalCap } = {}) {
   const synced = await synchronize(api, name, { kind: "code" });
   const registration = await readRegistration(api.config, synced.name);
   if (activeInterfaceStates.has(registration?.lastSession?.state) && registration.commit !== synced.commit)
@@ -65,6 +66,8 @@ export async function runCapsule(api, name, args = [], { logCap } = {}) {
     const paths = skillPaths(api.config, synced.name);
     await mkdir(paths.state, { recursive: true });
     const environment = skillEnvironment({ CAPSULE_SKILL_STATE: paths.state });
+    delete environment.CAPSULE_PRODUCTION_RECEIPT;
+    if (journalCap) environment.CAPSULE_PRODUCTION_RECEIPT = productionReceiptPath(directory);
     const execution = await execute(process.execPath, [prepared.entry, ...args], {
       cwd: prepared.work,
       check: false,
@@ -78,6 +81,16 @@ export async function runCapsule(api, name, args = [], { logCap } = {}) {
     result = { ...identity, error: error.message };
   } finally {
     await rm(join(directory, "snapshot"), { recursive: true, force: true });
+  }
+  if (journalCap) {
+    try {
+      const written = await publishProductionReceipt(api, journalCap, identity, { optional: true });
+      if (written) result.journal = written;
+    } catch (error) {
+      result.journal = { name: journalCap, receipt: productionReceiptPath(directory),
+        ...(error.eventId ? { eventId: error.eventId } : {}) };
+      result.logError = { journal: error.message };
+    }
   }
   await recordResult(api, result, logCap);
   if (executionError) {

@@ -5,6 +5,7 @@ import { pipeline } from "node:stream/promises";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { uiError } from "./errors.mjs";
 import { leasedApi } from "../operations/leases.mjs";
+import { capsuleArchive, markdownFilename } from "../operations/capsule-archive.mjs";
 import { assertContentVersion, expectedContentToken, revalidatedContent } from "../cache/content.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
 
@@ -26,6 +27,30 @@ function target(url) {
   }
 }
 
+function disposition(filename, download) {
+  const encoded = encodeURIComponent(filename).replace(/[!'()*]/g, (char) =>
+    "%" + char.charCodeAt(0).toString(16).toUpperCase());
+  return `${download ? "attachment" : "inline"}; filename="download"; filename*=UTF-8''${encoded}`;
+}
+
+export async function sendArchive(request, response, url, api) {
+  const read = browserReadSignal(request, response);
+  try {
+    const { name } = target(url);
+    const { filename, stream } = await capsuleArchive(api, {
+      name, path: url.searchParams.get("path"), positionToken: url.searchParams.get("position"),
+      filter: url.searchParams.get("filter") || "",
+    }, read.signal);
+    response.writeHead(200, {
+      "Content-Type": "application/zip", "Content-Disposition": disposition(filename, true),
+      "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+      "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer",
+      "Content-Security-Policy": "default-src 'none'; sandbox",
+    });
+    await pipeline(Readable.fromWeb(stream), response, { signal: read.signal });
+  } finally { read.dispose(); }
+}
+
 export async function sendMedia(request, response, url, api) {
   const read = browserReadSignal(request, response);
   try { return await pipeMedia(request, response, url, api, read.signal); }
@@ -34,7 +59,13 @@ export async function sendMedia(request, response, url, api) {
 
 async function pipeMedia(request, response, url, api, signal) {
   const { name, entry } = target(url);
-  const expectedToken = expectedContentToken(url.searchParams.get("version") ?? undefined);
+  let expectedToken = expectedContentToken(url.searchParams.get("version") ?? undefined);
+  let filename = basename(entry || name);
+  if (url.searchParams.get("download") === "1" && entry === "README.md") {
+    const cap = await api.json(api.path(name), "GET", undefined, {}, { signal });
+    if (cap.kind === "markdown") filename = markdownFilename(name);
+    expectedToken ??= cap.token;
+  }
   const conditionals = Object.fromEntries(["range", "if-range", "if-match", "if-none-match"]
     .filter((header) => request.headers[header] !== undefined).map((header) => [header, request.headers[header]]));
   // A small Range must never trigger a full-file prefetch. Browser validators
@@ -46,14 +77,11 @@ async function pipeMedia(request, response, url, api, signal) {
     : (await revalidatedContent(api, name, entry, { allowStreaming: true, signal, expectedToken })).response;
   await assertContentVersion(source, expectedToken);
   if (!source.body && source.status !== 304 && request.method !== "HEAD") throw uiError("原件内容为空", 502);
-  const filename = basename(entry || name);
   const type = previewTypes.get(extname(filename).toLowerCase());
   const download = url.searchParams.get("download") === "1" || !type;
-  const encoded = encodeURIComponent(filename).replace(/[!'()*]/g, (char) =>
-    "%" + char.charCodeAt(0).toString(16).toUpperCase());
   const headers = {
     "Content-Type": type || "application/octet-stream",
-    "Content-Disposition": `${download ? "attachment" : "inline"}; filename="download"; filename*=UTF-8''${encoded}`,
+    "Content-Disposition": disposition(filename, download),
     "Cache-Control": source.headers.has("ETag") ? "private, no-cache" : "no-store",
     "X-Content-Type-Options": "nosniff",
     "Cross-Origin-Resource-Policy": "same-origin",

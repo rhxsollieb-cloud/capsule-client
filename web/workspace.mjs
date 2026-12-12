@@ -1,4 +1,5 @@
-import { action, contentUrl } from "./api.mjs";
+import { action } from "./api.mjs";
+import { downloadItems, originalName } from "./downloads.mjs";
 import { directoryKinds, fileKind, node, replace } from "./dom.mjs";
 import { TextEditor } from "./editor.mjs";
 import { emptyView, filesView, fileView, historyView, mediaView } from "./views.mjs";
@@ -13,8 +14,8 @@ import { ActivitySession } from "./activity.mjs";
 import { canCreate, canEdit } from "./permissions.mjs";
 
 export class Workspace {
-  constructor({ inspector, onError, onChanged, onCreate, onCopy, onCopyPath, onRun, onUpload, onRevert }) {
-    Object.assign(this, { inspector, onError, onChanged, onCreate, onCopy, onCopyPath, onRun, onUpload, onRevert });
+  constructor({ inspector, onError, onChanged, onCreate, onCopy, onRename, onCopyPath, onMergeDownload, onRun, onUpload, onRevert }) {
+    Object.assign(this, { inspector, onError, onChanged, onCreate, onCopy, onRename, onCopyPath, onMergeDownload, onRun, onUpload, onRevert });
     this.content = document.getElementById("content");
     this.header = new DocumentHeader(document.getElementById("document-header"), { onError });
     this.activity = new ActivitySession({ onChange: (state) => this.header.activity.update(state) });
@@ -52,9 +53,29 @@ export class Workspace {
     if (description) drafts.push(description);
     const office = this.cap?.name === name ? this.office : null;
     return {
+      ...(office?.editingRequested && !office.readOnly ? { officeEditing: true } : {}),
       dirty: drafts.some((draft) => draft.dirty) || Boolean(office?.hasDirty() || this.cap?.name === name && this.skillView?.hasDirty()),
       saving: drafts.some((draft) => draft.saving) || Boolean(office?.state.saving || office?.collecting),
     };
+  }
+  async finishOfficeForRename(name) {
+    const state = this.draftState(name);
+    if (!state.officeEditing) return;
+    if (state.dirty || state.saving || this.office.entering || !this.office.ready)
+      throw new Error("请等待 Office 打开并保存完成后，再重命名。");
+    if (!await this.reopenOffice()) throw new Error("结束 Office 编辑未完成，请核对编辑状态后重试。");
+  }
+  async renamed(previousName, update) {
+    const state = this.draftState(previousName);
+    if (state.dirty || state.saving) throw new Error("改名期间检测到本地修改，已保留原草稿，请先另存。");
+    const selected = this.item;
+    const next = update(selected);
+    this.removed(previousName);
+    if (selected?.name === previousName) await this.select(next);
+    else if (next !== selected) {
+      this.item = next;
+      if (this.cap) this.chrome();
+    }
   }
   unlinked(item) {
     if (this.item?.path !== item.path || this.item?.name !== item.name) return;
@@ -190,17 +211,17 @@ export class Workspace {
       { label: "运行 Skill CLI", icon: "play", action: inContext(() => this.onRun(cap, this.hasDirty())) },
     );
     items.push(
+      { label: "重命名 cap…", disabled: !canEdit(cap), action: inContext(() => this.onRename?.({ ...cap, path: this.item?.path })) },
       { label: "复制为新 cap…", disabled: !canCreate(), action: inContext(() => this.onCopy?.({ ...cap, path: this.item?.path })) },
       { label: cap.kind === "markdown" ? "上传附件" : "上传原件", icon: "upload", disabled: !canEdit(cap) || Boolean(this.office?.hasDirty()), action: inContext(() => this.onUpload(cap, entry)) },
       { label: "版本历史与回撤", icon: "history", disabled: Boolean(this.office?.state.saving), action: inContext(() => this.showHistory()) },
       { label: "检查更新", icon: "refresh", action: inContext(() => this.refresh(true)) },
     );
-    if (!directoryKinds.has(cap.kind) || entry) items.push({
-      label: "下载原件", icon: "download", href: contentUrl(cap.name, entry, true), download: entry?.split("/").at(-1) || cap.name,
-    });
+    const item = { ...cap, path: this.item?.path, hasChildren: this.item?.hasChildren };
+    items.push(...downloadItems(item, entry, inContext(() => this.onMergeDownload(item))));
     this.header.update({
       cap, controls, items, activity: this.activity?.state,
-      name: entry?.split("/").at(-1) || cap.name,
+      name: originalName(cap, entry),
       kind: entry ? fileKind(entry) : cap.kind,
       path: [this.item?.path || cap.name, entry].filter(Boolean).join(" / "),
       contextKey: `${cap.name}\0${entry || ""}\0${this.mode}\0${this.detailsMode ? "details" : ""}`,

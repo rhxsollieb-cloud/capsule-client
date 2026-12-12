@@ -52,4 +52,9 @@ dialog::backdrop { background: var(--overlay); }
 .field small { font-size: 10px; line-height: 1.7; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--stripe); }
 .dialog-message { margin: 0; font-size: 12px; line-height: 1.8; }
+.archive-scope, .archive-list { overflow-wrap: anywhere; }
+.archive-list { margin: -6px 0 0; padding: 0; max-height: 32vh; overflow: auto; list-style: none; font-size: 12px; }
+.archive-list li { padding: 7px 9px; line-height: 1.5; }
+.archive-list li:nth-child(odd) { background: var(--stripe); }
+.dialog-actions .button[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }

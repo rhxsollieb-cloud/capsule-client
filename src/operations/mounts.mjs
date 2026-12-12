@@ -25,7 +25,8 @@ async function mutation(operation, label) {
 }
 
 export const listMounts = (api, input = {}) => api.json(api.query("/api/mounts", { ...input, path: virtualPath(input.path || "/") }));
-export const positionMount = (api, path) => api.json(api.query("/api/mounts/position", { path: virtualPath(path, { root: false }) }));
+export const positionMount = (api, path, { signal } = {}) =>
+  api.json(api.query("/api/mounts/position", { path: virtualPath(path, { root: false }) }), "GET", undefined, {}, { signal });
 export function mountCapsule(api, input) {
   const value = { name: capsuleName(input.name), path: virtualPath(input.path, { root: false }) };
   return mutation(() => api.json("/api/mounts", "POST", value), "挂载");

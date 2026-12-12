@@ -35,6 +35,9 @@ export async function staticFile(request, response, pathname, webRoot, contentPo
     }
     const info = await lstat(file);
     if (!info.isFile() || !types.has(extname(file))) throw uiError("静态文件不存在", 404);
+    // The generated frame also pins its bundled script by hash in its document CSP.
+    if (relative === "vendor/mermaid-frame.html")
+      contentPolicy = "sandbox allow-scripts; frame-ancestors 'self'";
     response.writeHead(200, {
       "Content-Type": types.get(extname(file)),
       "Content-Length": info.size,

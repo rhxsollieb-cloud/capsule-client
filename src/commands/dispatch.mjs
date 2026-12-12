@@ -58,7 +58,11 @@ const handlers = {
   sync: (api, args) => synchronize(api, args.positional[0]),
   run: async (api, args) => {
     const { runCapsule } = await import("../runtime/run.mjs");
-    return runCapsule(api, args.positional[0], args.runtimeArgs, { logCap: args.values["log-cap"] });
+    return runCapsule(api, args.positional[0], args.runtimeArgs, { logCap: args.values["log-cap"], journalCap: args.values["journal-cap"] });
+  },
+  journalReplay: async (api, args) => {
+    const { replayProductionReceipt } = await import("../runtime/productionJournal.mjs");
+    return replayProductionReceipt(api, args.positional[0], args.values["journal-cap"]);
   },
   edit: editCommand,
 };

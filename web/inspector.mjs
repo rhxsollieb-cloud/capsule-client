@@ -7,8 +7,8 @@ import { canEdit } from "./permissions.mjs";
 import { editLease, leaseMessage } from "./edit-lease.mjs";
 
 export class Inspector {
-  constructor({ onSaved, onError, onEdit, getDraft = () => null, createActivity = (options) => new ActivitySession(options), createLease = editLease }) {
-    Object.assign(this, { onSaved, onError, onEdit, getDraft });
+  constructor({ onSaved, onError, onEdit, onRename, getDraft = () => null, createActivity = (options) => new ActivitySession(options), createLease = editLease }) {
+    Object.assign(this, { onSaved, onError, onEdit, onRename, getDraft });
     this.drafts = new Map();
     this.request = 0;
     this.element = node("dialog", "cap-properties");
@@ -49,7 +49,20 @@ export class Inspector {
     this.description.rows = 2;
     this.description.maxLength = 180;
     this.description.disabled = true;
-    fields.append(formField("名称", name), formField("简述", this.description));
+    const nameField = formField("名称", name);
+    if (this.onRename) {
+      this.renameButton = button("重命名…", () => {
+        if (!this.visible(request) || !this.current || this.renameButton.disabled) return;
+        const cap = { ...item, ...this.current };
+        this.hide();
+        this.onRename(cap);
+      });
+      this.renameButton.disabled = true;
+      const row = node("div", "property-name-row");
+      row.append(nameField, this.renameButton);
+      fields.append(row);
+    } else fields.append(nameField);
+    fields.append(formField("简述", this.description));
     const loading = node("p", "property-note", "正在读取详述…");
     const dynamic = node("div", "property-dynamic");
     fields.append(loading, dynamic);
@@ -119,6 +132,11 @@ export class Inspector {
     if (!draft) return;
     draft.dirty = draft.value !== draft.original || draft.bodyReady && draft.body !== draft.originalBody;
     this.saveButton.disabled = !canEdit(this.current) || !this.lease.proof || !draft.dirty || draft.saving;
+    if (this.renameButton) {
+      const reason = !canEdit(this.current) ? "没有此 cap 的编辑权限" : draft.dirty || draft.saving ? "请先保存说明" : "";
+      this.renameButton.disabled = Boolean(reason);
+      this.renameButton.title = reason || "预览全部受影响的挂载位置";
+    }
     this.saveButton.hidden = !canEdit(this.current);
     if (this.editButton) {
       this.editButton.hidden = !canEdit(this.current);

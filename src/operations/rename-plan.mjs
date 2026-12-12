@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { virtualPath } from "../operations/mounts.mjs";
+import { virtualPath } from "./mounts.mjs";
 import { capsuleName } from "../system/paths.mjs";
 
 const previewFields = ["prepared", "dryRun", "canApply", "name", "targetName", "token", "mountsToken", "path", "affectedPositions", "blockedReasons", "plan"];

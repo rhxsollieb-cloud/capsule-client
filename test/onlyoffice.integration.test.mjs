@@ -52,6 +52,11 @@ test("ONLYOFFICE共享入口保存原件、保留key、版本冲突恢复与cap�
   const created = await cli("create", "网页编辑.docx", "--kind", "word");
   const initial = await cli("put", created.name, source, "--token", created.token);
   const opened = await action("office-open", { name: created.name, token: initial.token });
+  const rename = { name: created.name, to: "改名后.docx" };
+  const editing = await action("rename-preview", rename);
+  assert.equal(editing.canApply, false);
+  assert.ok(editing.blockedReasons.some((reason) => reason.includes("Office")));
+  assert.equal((await action("rename", { preview: editing }, 409)).code, "RENAME_PLAN_BLOCKED");
   assert.equal(opened.editorUrl, engine.url);
   assert.ok(opened.config.token);
   assert.equal(JSON.stringify(opened).includes(officeSecret), false);
@@ -94,6 +99,19 @@ test("ONLYOFFICE共享入口保存原件、保留key、版本冲突恢复与cap�
   const reverted = await cli("revert", created.name, initial.commit, "--token", external.token);
   assert.equal(reverted.status, "succeeded");
   assert.equal((await action("preview", { name: created.name })).blocks[0].text, "原始正文");
+  const current = await action("stat", { name: created.name });
+  await action("office-open", { name: created.name, token: current.token, mode: "view" });
+  await action("mount", { name: created.name, path: "/" + created.name });
+  const preview = await action("rename-preview", rename);
+  assert.equal(preview.canApply, true);
+  assert.equal(preview.affectedPositions[0].path, "/" + rename.to);
+  const tampered = { ...preview, affectedPositions: [] };
+  assert.equal((await action("rename", { preview: tampered }, 400)).code, "RENAME_PLAN_INVALID");
+  const renamed = await action("rename", { preview });
+  assert.equal(renamed.name, rename.to);
+  assert.deepEqual(renamed.movedPositions, preview.affectedPositions);
+  assert.equal((await action("preview", { name: rename.to })).blocks[0].text, "原始正文");
+  assert.equal((await action("office-session", { id: opened.id })).recoveryAvailable, true);
   // Allow command promises and keep-alive work to settle before fixture teardown.
   await setTimeout(10);
 });

@@ -58,6 +58,14 @@ CLI 默认连接 `http://127.0.0.1:5183`。设置 `CAPSULE_UI_PORT` 时跟随对
 
 run每次从精确提交创建独立运行work，不复用注册UI工作区中安装的依赖。依赖与本机工具按SKILL.md准备，客户端不自动安装。status对已登记Skill返回cli.command、entry、cwd、state；直接调用该路径时，需要使用对应cwd、显式设置CAPSULE_SKILL_STATE并自行核对环境与代码。这种调用绕过客户端的远端版本检查、工作区校验、环境过滤和运行日志链；需要这些检查时使用run。
 
+## 生产日志
+
+`capsule run 名称 --journal-cap 生产日志数据库 -- 子命令及参数` 将支持生产回执的工具关联到指定的 database 胶囊。工具在 `CAPSULE_PRODUCTION_RECEIPT` 指向的本次运行文件中写入一条 UTF-8 JSON 回执。查询和帮助可省略回执。客户端在子进程退出后校验回执，用当前用户身份、数据库内容 token 和参数化 SQL 写入 `production_events`。本机运行 ID 与业务事件 ID 都随运行结果返回。账户凭据由宿主保管。
+
+回执限定 64 KiB，包含 `version: 1`、UUID `id`、`tool`、`action`、带时区的 `startedAt` 与 `finishedAt`、整数 `exitCode`、`details`，以及可选的剧集名 `episode`、工作上下文 `context`。详情字段限于模型、供应商、任务号和状态、时长、费用及币种、输入文件摘要、提示词指纹、输出文件名和计量数据。知识库可按剧集、工具、时间与任务筛选。
+
+日志写入失败时保留子进程原退出码、回执和诊断，CLI 用非零状态提示 `logError.journal`。先按返回的服务端事件 ID 查询未知提交。修复时用 `capsule journal-replay 本机运行ID --journal-cap 生产日志数据库` 从原运行目录重放回执。相同事件 ID 和内容可重复交付，同 ID 内容冲突时事务回滚。该命令只补日志。
+
 ## 本机页面协议
 
 选中有前端的 Skill 节点或调用 skill-start 时执行 scripts/ui.mjs，前端自托管在独立回环端口，框架、页面路由和其本机API由Skill自己维护。客户端不为Skill生成固定表单，也不把知识库HTTP入口复制进页面。
@@ -72,6 +80,8 @@ writeSync(Number(process.env.CAPSULE_SKILL_READY_FD), JSON.stringify({ url: 'htt
 URL必须使用127.0.0.1或localhost、HTTP和明确端口，不能含用户名密码。就绪回执独立于stdout/stderr；15秒内没有回执、返回远端地址、页面不可访问或进程提前退出会停止本次启动并给出诊断。启动登记写入失败同样停止已创建的进程，保留原始错误及清理诊断。普通日志有界保留在本机登记记录。
 
 run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_TOKEN、CAPSULE_LEASE_TOKEN和CAPSULE_ONLYOFFICE_JWT_SECRET；Windows 按环境变量名大小写不敏感地移除。这不是环境白名单，也不会移除其他任意密钥。run只主动设置CAPSULE_SKILL_STATE；UI启动器还设置NAME、COMMIT和READY_FD。CLI中的后三项可能缺失，也可能继承宿主旧值，不能作为当前运行身份；实际cap与commit以run回执为准。直接调用登记CLI不经过这层过滤。
+
+客户端向 CLI 和协作页面提供 `CAPSULE_CLIENT_CLI`，值为当前安装的 Node CLI 绝对路径。需要读取独立知识文档时，可用 `process.execPath` 和独立参数启动该入口，通过当前用户的连接和读取权限获取指定胶囊的版本。
 
 同一服务端/cap的注册、启动和停止使用跨进程生命周期短锁，不同本机端口共享home也不能并发双启或覆盖lastSession；已运行页面不持续占锁。CAPSULE_SKILL_STATE为Skill自行管理的业务状态，多次CLI与协作页面并行读写须使用SQLite事务或细粒度原子协议，客户端不替任意Skill锁住整个state，详见[并发说明](../../capsule-server/docs/concurrency.md)。
 

@@ -1,5 +1,6 @@
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { ContentCache, contentLimits, strongContentTag } from "./content-store.mjs";
+import { matchesSyncedBlob, syncedBlob } from "./synced-content.mjs";
 
 export function expectedContentToken(value) {
   if (value === undefined) return value;
@@ -43,10 +44,10 @@ async function boundedBytes(response, maximum, signal) {
   return Buffer.concat(chunks, size);
 }
 
-function bufferedResponse(response, bytes) {
+function localResponse(response, bytes) {
   const headers = new Headers(response.headers);
   headers.delete("Content-Encoding"); headers.delete("Content-Range");
-  headers.set("Content-Length", String(bytes.length));
+  headers.set("Content-Length", String(bytes.size ?? bytes.length));
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/octet-stream");
   return new Response(bytes, { status: 200, headers });
 }
@@ -61,16 +62,35 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
   const identity = cache?.identity(name, entry);
   const read = async () => {
     signal?.throwIfAborted();
-    const existing = await cache?.read(identity, maxBytes, { signal });
-    const response = await api.response(api.path(name, "content", { entry }), {
+    const path = api.path(name, "content", { entry });
+    const deadline = AbortSignal.timeout(30 * 60 * 1000);
+    const transfer = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    let existing = await cache?.read(identity, maxBytes, { signal });
+    if (cache && !existing && (entry === undefined || entry === "README.md")) {
+      const alias = cache.identity(name, entry === undefined ? "README.md" : undefined);
+      existing = await cache.read(alias, maxBytes, { signal });
+    }
+    if (cache && allowStreaming) {
+      const blob = await syncedBlob(api.config, name, entry, transfer);
+      if (blob) {
+        const head = await api.response(path, { method: "HEAD", signal: transfer });
+        await assertContentVersion(head, expectedToken);
+        if (existing && head.headers.get("ETag") === existing.etag)
+          return { response: localResponse(head, existing.bytes), cacheHit: true, cached: true };
+        if (await matchesSyncedBlob(blob, head.headers, transfer)) {
+          return { response: localResponse(head, blob), cacheHit: true, cached: true };
+        }
+      }
+    }
+    const response = await api.response(path, {
       ...(existing ? { headers: { "If-None-Match": existing.etag } } : {}),
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30 * 60 * 1000)]) : AbortSignal.timeout(30 * 60 * 1000),
+      signal: transfer,
     }, { allowNotModified: Boolean(existing) });
     if (signal?.aborted) { await response.body?.cancel(); signal.throwIfAborted(); }
     await assertContentVersion(response, expectedToken);
     if (response.status === 304) {
       if (!existing || response.headers.get("ETag") !== existing.etag) throw Object.assign(new Error("原件条件响应与缓存版本不一致"), { status: 502, code: "INVALID_RESPONSE" });
-      return { response: bufferedResponse(response, existing.bytes), cacheHit: true, cached: true };
+      return { response: localResponse(response, existing.bytes), cacheHit: true, cached: true };
     }
     let size;
     try { size = declaredSize(response); } catch (error) { await response.body?.cancel(); throw error; }
@@ -84,7 +104,7 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     if (size !== undefined && bytes.length !== size) throw Object.assign(new Error("原件传输长度与响应不符"), { status: 502, code: "INVALID_RESPONSE" });
     signal?.throwIfAborted();
     const cached = Boolean(cache && strongContentTag(etag) && await cache.publish(identity, bytes, etag, { signal }));
-    return { response: bufferedResponse(response, bytes), cacheHit: false, cached };
+    return { response: localResponse(response, bytes), cacheHit: false, cached };
   };
   return cache ? cache.entry(identity, read, { signal }) : read();
 }

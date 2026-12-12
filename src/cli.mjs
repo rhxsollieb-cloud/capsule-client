@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import { ApiClient } from "./api/client.mjs";
 import { assertNodeVersion } from "./config.mjs";
 import { configuredConnection } from "./operations/auth.mjs";
+import { renewProjectLogin } from "./connection/project-login.mjs";
 import { parseArguments } from "./commands/arguments.mjs";
 import { commandDefinition } from "./commands/catalog.mjs";
 import { help } from "./commands/help.mjs";
@@ -28,7 +29,10 @@ export async function main(argv = process.argv.slice(2), env = process.env, io =
     args = parseArguments(argv);
     if (args.command === "help") { io.stdout.write(help(args.topic, { json: args.helpJson })); return 0; }
     await prepareOutput(args.output);
-    if (!commandDefinition(args.command).offline) config = configuredConnection(env);
+    if (!commandDefinition(args.command).offline) {
+      config = configuredConnection(env);
+      if (!["paths", "doctor", "health"].includes(args.command)) config = await renewProjectLogin(config, env);
+    }
     const result = await dispatch(args, config ? new ApiClient(config) : undefined, { stdin: io.stdin || process.stdin, stderr: io.stderr || process.stderr, env });
     await printResult(result, args, io);
     if (args.command === "run") return result.exitCode || (result.logError ? 1 : 0);

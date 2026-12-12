@@ -1,4 +1,5 @@
 import { action, contentUrl } from "./api.mjs";
+import { originalName } from "./downloads.mjs";
 import { canEdit } from "./permissions.mjs";
 import { button, fileKind, node, replace, shortCommit, sizeLabel, timeLabel } from "./dom.mjs";
 import { icon } from "./icons.mjs";
@@ -63,17 +64,17 @@ export function mediaView(container, cap, entry, onContext) {
   replace(container, wrapper);
 }
 
-export function downloadButton(name, entry) {
+function downloadButton(cap, entry) {
   const link = node("a", "button secondary", "下载原件");
-  link.href = contentUrl(name, entry, true);
-  link.download = entry?.split("/").at(-1) || name;
+  link.href = contentUrl(cap.name, entry, true);
+  link.download = originalName(cap, entry);
   link.prepend(icon("download"));
   return link;
 }
 
 export function fileView(container, cap, entry, detail = "此格式可下载原件查看。") {
   const card = node("div", "file-card empty-state");
-  card.append(node("p", "muted", detail), downloadButton(cap.name, entry));
+  card.append(node("p", "muted", detail), downloadButton(cap, entry));
   replace(container, card);
 }
 

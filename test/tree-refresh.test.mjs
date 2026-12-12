@@ -1,10 +1,30 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { KnowledgeTree } from "../web/tree.mjs";
+import { renameProjection } from "../web/rename-dialog.mjs";
 
 const page = (items, { total = items.length, nextOffset = null } = {}) => ({ items, total, nextOffset });
 const branch = { name: "目录.md", path: "/目录.md", kind: "markdown", hasChildren: true };
 const child = { name: "正文.md", path: "/目录.md/正文.md", kind: "markdown", hasChildren: false };
+
+test("改名后搜索前保存的展开位置和当前子节点一起更新，路径相似的同级不受影响", async () => {
+  const { paths, update } = renameProjection({
+    previousName: branch.name, name: "新目录.md", commit: "new", movedPositions: [
+      { from: branch.path, path: "/新目录.md" }, { from: child.path, path: "/新目录.md/正文.md" },
+    ],
+  });
+  const other = { name: "旧目录.md", path: "/旧目录.md" };
+  const snapshot = { items: [branch, other], selected: child, expanded: new Map([[branch.path, page([child])]]) };
+  const tree = Object.assign(Object.create(KnowledgeTree.prototype), {
+    filterSnapshot: snapshot, items: [branch], selected: branch, expanded: new Map(), refresh() {},
+  });
+  await tree.renamed(paths, update);
+  assert.equal(tree.selected.name, "新目录.md");
+  assert.equal(snapshot.selected.name, child.name);
+  assert.equal(snapshot.selected.path, "/新目录.md/正文.md");
+  assert.equal(snapshot.items[1], other);
+  assert.equal(snapshot.expanded.get("/新目录.md").items[0].path, snapshot.selected.path);
+});
 function fixture(t, respond) {
   const calls = [], errors = [], selections = [];
   const element = { scrollTop: 80, addEventListener() {} };

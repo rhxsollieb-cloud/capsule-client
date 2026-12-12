@@ -41,7 +41,7 @@ export const group = {
   {
     name: "rename", arity: [0,2], handler: "management",
     options: { "dry-run": flag, "into": text, "plan": text, "token": text, "mounts-token": text },
-    help: "rename 旧名称或虚拟路径 新名称 [--into 目标父路径] --dry-run [--out 预演文件]\nrename --plan 预演文件或-\nrename 旧名称或虚拟路径 新名称 [--into 目标父路径] --token 实体token --mounts-token 挂载范围token\n管理员原地重命名，同步更新全部挂载及其子路径。--into需要原精确虚拟路径，同时把该处子树移到目标父路径。预演可保存并直接提交，沿用原实体和挂载范围版本。结果未知时先核对新名称和原事件。",
+    help: "rename 旧名称或虚拟路径 新名称 [--into 目标父路径] --dry-run [--out 预演文件]\nrename --plan 预演文件或-\nrename 旧名称或虚拟路径 新名称 [--into 目标父路径] --token 实体token --mounts-token 挂载范围token\n管理员及具有全部受影响位置编辑权的编辑者可原地重命名，同步更新全部挂载及其子路径。--into仅限管理员，需要原精确虚拟路径，同时把该处子树移到目标父路径。预演可保存并直接提交，沿用原实体和挂载范围版本。结果未知时先核对新名称和原事件。",
   },
   {
     name: "removal", arity: [1,1], handler: "management",

@@ -7,7 +7,7 @@ import { assertLoopback, checkRequest, checkSession } from "./security.mjs";
 import { errorResult, json, requestJson, uiError } from "./errors.mjs";
 import { performAction } from "./actions.mjs";
 import { staticFile } from "./static.mjs";
-import { sendMedia, uploadMedia } from "./media.mjs";
+import { sendArchive, sendMedia, uploadMedia } from "./media.mjs";
 import { officeContentPolicy, sendOfficeRecovery } from "./office.mjs";
 import { SkillManager } from "../skills/manager.mjs";
 import { sendBackupContent } from "./admin.mjs";
@@ -78,7 +78,7 @@ export function createUiApplication({
         }
         finally { changingIdentity = false; }
       }
-      if (["/ui/content", "/ui/office/recovery", "/ui/admin/backup-content"].includes(url.pathname)) {
+      if (["/ui/content", "/ui/archive", "/ui/office/recovery", "/ui/admin/backup-content"].includes(url.pathname)) {
         checkSession({ headers: { "x-capsule-session": request.headers["x-capsule-session"] || url.searchParams.get("session") } }, csrfToken);
         url.searchParams.delete("session");
       }
@@ -111,6 +111,10 @@ export function createUiApplication({
           }
           throw error;
         }
+      }
+      if (url.pathname === "/ui/archive") {
+        if (request.method !== "GET") throw uiError("下载胶囊需要GET", 405);
+        return await sendArchive(request, response, url, api);
       }
       if (url.pathname === "/ui/content") {
         if (!["GET", "HEAD"].includes(request.method)) throw uiError("该接口需要GET或HEAD", 405);

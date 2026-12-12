@@ -43,6 +43,11 @@
 .markdown-code { position: relative; margin: 18px 0; border: 1px solid var(--border); border-radius: 4px; background: var(--control); overflow: auto; }
 .markdown-code pre { padding: 15px 17px; margin: 0; font-family: var(--code); font-size: 11px; line-height: 1.8; white-space: pre; }
 .code-language { display: block; padding: 5px 17px; border-bottom: 1px solid var(--border); font-size: 9px; text-transform: uppercase; letter-spacing: 1px; }
+.mermaid-layout { position: fixed; left: -10000px; top: 0; width: 1024px; height: 768px; visibility: hidden; border: 0; }
+.markdown-diagram-scroll { max-width: 100%; overflow: auto; margin: 18px 0; background: white; }
+.markdown-diagram-zoom { display: block; max-width: 100%; margin: 0 auto; padding: 0; border: 0; background: white; cursor: zoom-in; }
+.markdown-diagram-zoom[aria-pressed="true"] { max-width: none; width: max-content; cursor: zoom-out; }
+.markdown-diagram { display: block; max-width: 100%; height: auto; }
 .markdown-table { overflow: auto; }
 .markdown-body table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .markdown-body th, .markdown-body td { text-align: left; border: 1px solid var(--border); padding: 8px 11px; }

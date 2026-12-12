@@ -116,6 +116,7 @@ export class OfficeView {
     }
   }
   receive(session) {
+    if (session.saveVersion < this.state.saveVersion) return;
     const saving = this.state.saving;
     const previousVersion = this.state.saveVersion;
     this.state.receive(session);

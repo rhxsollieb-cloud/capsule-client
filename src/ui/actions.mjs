@@ -14,6 +14,7 @@ import { heartbeatActivity, readActivity, releaseActivity } from "../operations/
 import { adminFields, adminOperation } from "../operations/admin.mjs";
 import { leasedApi, leaseOperation } from "../operations/leases.mjs";
 import { copyCapsule } from "../operations/copy.mjs";
+import { applyRenamePreview, previewRename } from "../operations/rename.mjs";
 import { skillActionFields } from "./skill-delegation.mjs";
 
 const protectedActions = new Set(["save-details", "office-open", "office-save", "office-write", "table-write", "save", "edit", "update", "write", "delete", "revert", "convert-skill"]);
@@ -49,6 +50,8 @@ const allowed = {
   event: ["id"],
   create: ["name", "kind", "description", "body", "runtime"],
   copy: ["name", "to", "token"],
+  "rename-preview": ["name", "to"],
+  rename: ["preview"],
   save: ["name", "entry", "body", "token"],
   edit: ["name", "entry", "oldText", "newText", "all", "token"],
   update: ["name", "description", "runtime", "token"],
@@ -130,6 +133,8 @@ export async function performAction(api, input, { skills, lease, signal } = {}) 
   }
   if (action === "create") return api.json("/api/capsules", "POST", value);
   if (action === "copy") return copyCapsule(api, value);
+  if (action === "rename-preview") return previewRename(api, { sourceName: value.name, name: validatedPath(value.to, capsuleName) });
+  if (action === "rename") return applyRenamePreview(api, value.preview, { allowMove: false });
   if (action === "mount") return mountCapsule(api, value);
   if (action === "position") return positionMount(api, value.path);
   if (action === "move") return moveMount(api, value);

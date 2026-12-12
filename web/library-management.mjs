@@ -1,14 +1,18 @@
 import { action } from "./api.mjs";
 import { formField, node } from "./dom.mjs";
-import { canEdit } from "./permissions.mjs";
+import { canEdit, canManage } from "./permissions.mjs";
+import { renameDialog } from "./rename-dialog.mjs";
 import { withEditLease } from "./edit-lease.mjs";
 
 export class LibraryManagement {
-  constructor({ dialogs, draftState, onUnlinked, onPending }) {
-    Object.assign(this, { dialogs, draftState, onUnlinked, onPending });
+  constructor({ dialogs, draftState, onUnlinked, onPending, onRenamed, finishOffice }) {
+    Object.assign(this, { dialogs, draftState, onUnlinked, onPending, onRenamed, finishOffice });
   }
   async open(operation, item) {
     if (!canEdit(item)) { this.dialogs.onError(new Error("当前身份没有该 cap 的修改权限")); return; }
+    if (operation === "rename") return renameDialog(this, item);
+    if (operation === "delete" && !canManage()) { this.dialogs.onError(new Error("只有管理员可以清除整个 cap")); return; }
+    if (operation !== "delete" && operation !== "unlink") throw new Error("未知的节点操作");
     if (operation === "unlink" && !item.path) return;
     const removing = operation === "delete";
     const view = this.dialogs.form(removing ? "清除整个 cap" : "断开当前挂载");

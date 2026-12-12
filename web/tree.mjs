@@ -45,6 +45,19 @@ export class KnowledgeTree {
     this.mode = "all";
     await this.refresh();
   }
+  async renamed(paths, update) {
+    // Search retains its own expansion and selection snapshot for when the filter is cleared.
+    for (const state of [this, this.filterSnapshot]) {
+      if (!state) continue;
+      state.selected = update(state.selected);
+      state.items = state.items.map(update);
+      state.expanded = new Map([...state.expanded].map(([path, page]) => [
+        paths.get(path) || path, { ...page, items: page.items?.map(update) },
+      ]));
+    }
+    this.restorePages = { root: this.items.length, children: new Map([...this.expanded].map(([path, page]) => [path, page.items?.length || 0])) };
+    await this.refresh();
+  }
   isTreeView() { return this.mode === "tree" && !this.query && !this.kind; }
   async setFilter(value, { delay = 0 } = {}) {
     const query = value.trim();

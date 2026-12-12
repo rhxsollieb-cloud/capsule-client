@@ -21,6 +21,10 @@ export class OfficeState {
     return true;
   }
   receive(session) {
+    if (session.saveVersion < this.saveVersion) return;
+    // A poll started before this save can arrive after beginSave with the previous receipt.
+    if (this.pending && session.unchanged && session.saveVersion === this.pending.saveVersion && session.saveVersion > 0 &&
+        !["error", "conflict", "closed"].includes(session.status)) return;
     if (!this.session && session.resumed) this.dirty = true;
     this.session = session;
     const advanced = session.saveVersion > this.saveVersion;
@@ -33,8 +37,7 @@ export class OfficeState {
       this.pending = null;
       return;
     }
-    const acknowledged = this.pending && (session.saveVersion > this.pending.saveVersion
-      || (session.unchanged && session.result && session.saveVersion > 0));
+    const acknowledged = this.pending && session.saveVersion > this.pending.saveVersion;
     if (acknowledged) {
       this.dirty = this.generation !== this.pending.generation || !this.collected;
       this.saving = false;
