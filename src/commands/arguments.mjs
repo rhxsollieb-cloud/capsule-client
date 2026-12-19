@@ -1,5 +1,6 @@
 import { commandDefinition, optionDefinitions } from "./catalog.mjs";
 import { validateValues } from "./validation.mjs";
+import { capsuleName } from "../system/paths.mjs";
 
 function parseHelp(rest) {
   const json = rest.includes("--json");
@@ -36,6 +37,20 @@ function presentation(values) {
 }
 
 export function parseArguments(argv) {
+  // Only consume a leading selector. A later --scope belongs to lease-acquire
+  // or, after the run separator, to the Skill itself.
+  const index = argv[0] === "--remote" ? 1 : 0;
+  const flag = argv[index];
+  if (flag !== "--scope" && !flag?.startsWith("--scope=")) return commandArguments(argv);
+  const name = flag === "--scope" ? argv[index + 1] : flag.slice("--scope=".length);
+  if (!name || flag === "--scope" && name.startsWith("--")) throw new Error("--scope 需要宿主 Skill 名称");
+  const scope = capsuleName(name);
+  const remaining = argv.slice(index + (flag === "--scope" ? 2 : 1));
+  if (!remaining.length) throw new Error("--scope 需要内部库命令，请使用 capsule help extensions 查看说明");
+  return { ...commandArguments(remaining), scope };
+}
+
+function commandArguments(argv) {
   const [command = "help", ...rest] = argv;
   if (["help", "--help", "-h"].includes(command)) return parseHelp(rest);
   const definition = commandDefinition(command);

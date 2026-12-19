@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { access, link, lstat, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-const receiptKeys = ["id", "name", "targetName", "previousName", "entry", "path", "to", "commit", "token", "mountsToken", "eventId", "operationId",
+const receiptKeys = ["id", "name", "incarnation", "targetName", "previousName", "entry", "path", "to", "commit", "token", "mountsToken", "eventId", "operationId",
   "receipt", "baseline", "counts", "failedEntry", "exitCode", "releaseError", "dryRun", "prepared", "affected", "matches", "canApply", "blockedBy",
   "status", "code", "error", "lines", "total", "nextOffset", "scanned",
   "returned", "truncated", "budgetLimited", "revision", "previewId", "restoreId", "backupId", "checksum", "confirmationName", "expiresAt", "isolated"];

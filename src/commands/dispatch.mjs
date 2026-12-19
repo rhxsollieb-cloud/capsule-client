@@ -1,4 +1,5 @@
 import { commandDefinition, leaseWriteCommands } from "./catalog.mjs";
+import { readScope, scopedApi } from "../api/scope.mjs";
 import { capsuleCommand } from "./capsules.mjs";
 import { dataCommand } from "./data.mjs";
 import { detailsCommand } from "./details.mjs";
@@ -27,6 +28,7 @@ import { importBatchCommand } from "./import-batch.mjs";
 import { putBatchCommand } from "./put-batch.mjs";
 
 const handlers = {
+  extensions: (api, args, context) => readScope(api, args.scope, context?.env?.CAPSULE_SCOPE_INCARNATION),
   putBatch: putBatchCommand,
   auth: authCommand,
   admin: adminCommand,
@@ -68,7 +70,19 @@ const handlers = {
 };
 
 export const handlerNames = Object.keys(handlers);
-export function dispatch(args, api, context) {
+// Only enable commands that do not use the outer Git cache, runtime or admin
+// routes. The identity lookup is always performed by the outer client.
+const internalCommands = new Set([
+  "list", "stat", "entries", "read", "get", "put", "put-batch", "history", "event", "events",
+  "ls", "where", "lease-status", "lease-acquire", "lease-renew", "lease-release",
+]);
+
+export async function dispatch(args, api, context) {
+  if (args.scope !== undefined && !["me", "extensions"].includes(args.command)) {
+    if (!internalCommands.has(args.command))
+      throw Object.assign(new Error(`内部库暂不支持命令 ${args.command}`), { code: "CLI_SCOPE_UNSUPPORTED" });
+    api = await scopedApi(api, args.scope, context?.env?.CAPSULE_SCOPE_INCARNATION);
+  }
   if (leaseWriteCommands.has(args.command)) {
     const readOnly = args.command === "office-open" && args.values.mode === "view" ||
       args.command === "edit" && (args.values["dry-run"] || args.values.prepare !== undefined);

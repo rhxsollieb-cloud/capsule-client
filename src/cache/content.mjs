@@ -58,7 +58,9 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
   name = capsuleName(name);
   if (entry !== undefined) entry = entryPath(entry);
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > contentLimits.fileBytes) throw new Error("原件缓冲上限无效");
-  const cache = api.config?.home ? new ContentCache(api.config) : undefined;
+  // Both the current content cache and synced Git blobs are keyed by the
+  // outer server and cap name, without a host incarnation.
+  const cache = !api.scope && api.config?.home ? new ContentCache(api.config) : undefined;
   const identity = cache?.identity(name, entry);
   const read = async () => {
     signal?.throwIfAborted();

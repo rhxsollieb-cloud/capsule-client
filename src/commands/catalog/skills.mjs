@@ -4,6 +4,11 @@ export const group = {
   id: "skills", title: "本机Skill",
   commands: [
   {
+    name: "extensions", arity: [0,0], handler: "extensions",
+    options: {},
+    help: "extensions（前置 --scope 宿主名称）\n使用 capsule [--remote] --scope \"Print Seed\" extensions 查询内部库身份、宿主版本和权限。相同前缀可访问内部胶囊。跨命令保存 incarnation 至 CAPSULE_SCOPE_INCARNATION，防止同名重建后误写。",
+  },
+  {
     name: "run", arity: [1,1], handler: "run",
     options: { "log-cap": text, "journal-cap": { ...text, nonempty: true } },
     help: "run 名称 [--raw] [--log-cap 数据库胶囊] [--journal-cap 生产日志数据库] -- [传给skill CLI的参数]\n同步code skill精确提交，从scripts/cli.mjs独立Node入口运行。CAPSULE_SKILL_STATE指向按服务端与cap隔离的持久本机状态，CAPSULE_TOKEN不传给skill；依赖按SKILL.md自行准备，客户端不自动安装。--raw 分别输出子程序 stdout、stderr，沿用退出码与输出预算。日志失败保留实际结果并非零退出。",

@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { authorizeRequest, requestTarget } from "./request-policy.mjs";
+import { checkScopeResponse, routeScope } from "./scope.mjs";
 
 async function jsonPayload(response, mutating, redact) {
   try { return await response.json(); }
@@ -34,6 +35,7 @@ export class ApiClient {
     const url = requestTarget(this.config.serverUrl, path);
     const method = (init.method || "GET").toUpperCase();
     authorizeRequest(url, method, headers, { token: this.config.token, leaseProof: this.leaseProof });
+    if (this.scope) routeScope(this.scope, url, headers);
     const mutating = !["GET", "HEAD"].includes(method);
     let response;
     try {
@@ -70,6 +72,7 @@ export class ApiClient {
       if (Array.isArray(details.leases)) error.leases = details.leases;
       throw error;
     }
+    if (this.scope) await checkScopeResponse(this.scope, response, mutating);
     return response;
   }
   redact(value) {

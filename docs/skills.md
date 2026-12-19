@@ -89,9 +89,23 @@ run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_T
 
 页面加载及工作台切换主题时，工作台向该 iframe 的准确来源发送 `{type: "capsule:theme", theme: "light" | "dark"}`。需要跟随主题的页面可监听 `message`，核对来源为回环 HTTP 工作台及 `event.source === window.parent` 后使用该值。
 
+## Skill 共享工作区
+
+提供独立内部库的服务端使用宿主 Skill 的名称定位工作区。命令前加 `--scope`，也可用 `--remote --scope`。例如在已登录的客户端中读取 Print Seed 的团队工作区：
+
+```sh
+capsule --scope "Print Seed" extensions
+capsule --scope "Print Seed" list
+capsule --scope "Print Seed" stat "Print Seed 共享工作区"
+```
+
+`extensions` 从 `GET /api/scopes/{宿主名称}` 取得宿主提交、权限和稳定身份 `incarnation`。Skill 连续调用时将该身份通过 `CAPSULE_SCOPE_INCARNATION` 传给后续带前缀的命令。未传时，客户端在本次命令开始时查询身份。内部库操作使用 `/api/scopes/{宿主名称}/…` 并发送和核对 `X-Capsule-Scope-Incarnation`。同名重建出现 `SCOPE_CHANGED` 时应停下并重新核对工作区。写入回执身份异常时先查原事件和版本，禁止自动重放。
+
+当前支持 `list`、`ls`、`where`、`stat`、`entries`、`read`、`get`、`put`、`put-batch`、`history`、`event`、`events` 及 `lease-*`。原版本 token、租约和权限检查照常生效。`lease-acquire` 命令后的 `--scope content` 等仍指定编辑范围。查询当前账号的 `me` 始终使用外层身份接口。内部库下载直接取自服务端，不复用外层内容缓存或 Git 仓库。未支持的命令以及不支持作用域的服务端会返回错误，不会回退到外层同名胶囊。
+
 ## Skill 内部胶囊
 
-打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。内部创建和编辑写入 Skill 的本机状态，适用该 Skill 自身的版本和保存规则。
+打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。内部创建和编辑由 Skill 按自己的版本和保存规则写入本机状态或服务端共享工作区。
 
 iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`。选择启用的 Skill 在核对来源和窗口后返回 `{type:"capsule:internal:declare",version:1,methods:[...]}`。声明随页面关闭或重载失效。双方使用 `{type:"capsule:internal:request",id,method,params}` 与 `{type:"capsule:internal:response",id,result}` 交换数据，失败用 `error` 字符串替代 `result`。`capsule:internal:refresh` 通知目录变化。
 
