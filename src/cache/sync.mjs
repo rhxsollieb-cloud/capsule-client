@@ -6,6 +6,7 @@ import { assertWorkingTree, prepareWorkingCopy, validateCheckoutTree } from "../
 import { capsuleName } from "../system/paths.mjs";
 import { withCacheLock } from "./lock.mjs";
 import { findCachedVersion, saveCachedVersion } from "./metadata.mjs";
+import { parseSkill, SKILL_DOCUMENT } from "../skills/format.mjs";
 
 async function exists(path) {
   try {
@@ -60,8 +61,22 @@ async function hasCommit(repository, commit) {
   return (await gitResult(["cat-file", "-e", commit + "^{commit}"], repository, { check: false })).exitCode === 0;
 }
 
+async function hasVerifiedRef(repository, commit) {
+  const ref = await gitResult(["show-ref", "--verify", "--hash", "refs/capsule-cache/" + commit], repository, { check: false });
+  return ref.exitCode === 0 && ref.stdout.trim() === commit;
+}
+
 async function importBundle(api, capsule, bundle, target, present, base) {
-  await api.download(api.path(capsule.name, "bundle", { commit: capsule.commit, base }), bundle);
+  const query = { commit: capsule.commit, base };
+  let media = false;
+  try {
+    await api.download(api.path(capsule.name, "bundle", query), bundle);
+  } catch (error) {
+    // Only a confirmed protocol response permits a pointer-bearing bundle.
+    if (capsule.kind !== "code" || error.status !== 409 || error.code !== "MEDIA_SYNC_REQUIRED") throw error;
+    media = true;
+    await api.download(api.path(capsule.name, "bundle", { ...query, media: "1" }), bundle);
+  }
   const heads = (await git(["bundle", "list-heads", bundle], present ? target : dirname(bundle))).split("\n");
   if (!heads.length || heads.some((line) => line.split(" ")[0] !== capsule.commit))
     throw new Error("下载包未指向服务端指定的精确提交，同步已停止");
@@ -70,6 +85,13 @@ async function importBundle(api, capsule, bundle, target, present, base) {
     await git(["fetch", "--no-tags", bundle, capsule.commit], target);
   }
   else await git(["clone", "--no-checkout", "--", bundle, target], dirname(target));
+  if (media) {
+    const { stdout } = await gitResult(["show", capsule.commit + ":" + SKILL_DOCUMENT], target);
+    if (!parseSkill(stdout).lazyMedia)
+      throw Object.assign(new Error("该 Skill 包含云媒体，尚未声明按需读取支持，请核对 SKILL.md 和附件读取方式"), {
+        code: "MEDIA_SYNC_REQUIRED", status: 409,
+      });
+  }
 }
 
 export async function synchronize(api, name, { kind } = {}) {
@@ -99,8 +121,12 @@ export async function synchronize(api, name, { kind } = {}) {
     let published = false;
     try {
       const target = present ? repository : join(temporary, "repository");
-      if (!present || !await hasCommit(repository, capsule.commit)) {
-        if (present && await findCachedVersion(api.config, capsule.name, capsule.commit))
+      const known = present && await findCachedVersion(api.config, capsule.name, capsule.commit);
+      const hasObject = present && await hasCommit(repository, capsule.commit);
+      // Rejected fetches can leave unverified objects. The immutable ref is
+      // written after validation, even when SQLite publication later fails.
+      if (!hasObject || (capsule.kind === "code" && !known && !await hasVerifiedRef(repository, capsule.commit))) {
+        if (!hasObject && known)
           throw new Error("该提交已登记缓存但Git对象缺失，请核对损坏的本机缓存");
         await importBundle(api, capsule, join(temporary, "capsule.bundle"), target, present, previous);
       }

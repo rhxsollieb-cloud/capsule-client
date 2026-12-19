@@ -14,6 +14,7 @@ import { boundedResult, machineError, prepareOutput, printResult } from "./comma
 
 export { dispatch };
 export { readSkillContent } from "./skills/remote.mjs";
+export { readSkillAsset } from "./skills/assets.mjs";
 
 export async function main(argv = process.argv.slice(2), env = process.env, io = process) {
   let config;

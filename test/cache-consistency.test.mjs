@@ -124,7 +124,13 @@ test(".git及属性路径被换成链接时，在任何attributes写入之前停
   for (const [entry, target] of [[".git", external], [".git/info", join(external, "info")], [".git/info/attributes", externalAttributes]]) {
     const path = join(cached.repository, entry), backup = path + ".backup";
     await rename(path, backup);
-    await symlink(target, path);
+    try {
+      await symlink(target, path, target === externalAttributes ? "file" : "dir");
+    } catch (error) {
+      if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+      t.diagnostic(entry + " 符号链接权限受限，使用 Windows 目录联接验证链接拒绝");
+      await symlink(target === externalAttributes ? join(external, "info") : target, path, "junction");
+    }
     try {
       await assert.rejects(synchronize(api, "工具"), /Git目录或属性位置不安全/);
       assert.equal(await readFile(externalAttributes, "utf8"), "do not overwrite\n");

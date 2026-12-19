@@ -65,7 +65,9 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap } = 
     const prepared = await prepareRun(api.config, synced, directory);
     const paths = skillPaths(api.config, synced.name);
     await mkdir(paths.state, { recursive: true });
-    const environment = skillEnvironment({ CAPSULE_SKILL_STATE: paths.state });
+    const environment = skillEnvironment({
+      CAPSULE_SKILL_STATE: paths.state, CAPSULE_SKILL_NAME: synced.name, CAPSULE_SKILL_COMMIT: synced.commit,
+    });
     delete environment.CAPSULE_PRODUCTION_RECEIPT;
     if (journalCap) environment.CAPSULE_PRODUCTION_RECEIPT = productionReceiptPath(directory);
     const execution = await execute(process.execPath, [prepared.entry, ...args], {

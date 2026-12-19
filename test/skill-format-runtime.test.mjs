@@ -36,7 +36,14 @@ test("skill固定CLI入口及可选UI必须是普通文件", async (t) => {
   const linked = join(repository, "linked-skill");
   await mkdir(join(linked, "scripts"), { recursive: true });
   await writeFile(join(linked, "SKILL.md"), "---\nname: linked\ndescription: Check linked entry.\n---\n");
-  await symlink(join(repository, "scripts", "cli.mjs"), join(linked, "scripts", "cli.mjs"));
+  const entry = join(linked, "scripts", "cli.mjs");
+  try {
+    await symlink(join(repository, "scripts", "cli.mjs"), entry);
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    t.diagnostic("文件符号链接权限受限，使用 Windows 目录联接验证入口拒绝");
+    await symlink(join(repository, "scripts"), entry, "junction");
+  }
   await assert.rejects(loadSkill(linked), /符号链接/u);
 });
 

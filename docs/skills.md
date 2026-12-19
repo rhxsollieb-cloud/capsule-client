@@ -2,6 +2,29 @@
 
 远程开发、内部库与原件缓存见 [远程 Skill 开发 SDK](skill-sdk.md)。在客户端执行 `capsule guide skill-sdk --raw` 可离线读取完整说明与示例。
 
+## 本机 SDK 与按需附件
+
+本机 Skill 在本机执行，工作文件、任务和结果由本机管理。读取知识库里某个文件不要求开通内部库。通过 `CAPSULE_CLIENT_CLI` 入口加载客户端提供的两个方法。
+
+- 外部规范文档用 `readSkillContent(胶囊名称, 原生路径)` 读取所需附件，保存回执中的 commit、entry 和文档名。调用时省略 scope。
+- 本 Skill 随包资源用 `readSkillAsset(代码根目录, 原生路径)` 取得 Buffer。普通本地文件直接读。云媒体按需验证当前 Cap、提交、原件长度、Git 对象标识和 SHA-256，并复用本机原件缓存。该方法的上限是 16 MiB，大文件另用 get 流式读取并核验版本。
+
+若代码胶囊含云媒体，在确认所有相关读取点都支持按需取件后，将以下字段加入 SKILL.md 的 YAML 头。
+
+```yaml
+metadata:
+  capsule-media: lazy-v1
+```
+
+仅在服务端明确要求云媒体协议时，客户端为 code 胶囊重新请求带引用的 Git 包，并核对精确提交上的声明。快照和工作目录保留原始引用。未声明、文件校验不符或权限失效时停止。不要把引用文件本身当成媒体。示例适用于 scripts 下的模块。
+
+```js
+import { fileURLToPath, pathToFileURL } from "node:url";
+const sdk = await import(pathToFileURL(process.env.CAPSULE_CLIENT_CLI).href);
+const root = fileURLToPath(new URL("../", import.meta.url));
+const bytes = await sdk.readSkillAsset(root, "assets/sample.wav");
+```
+
 客户端run仅接受code类别的Skill。它沿用Agent Skills的SKILL.md说明形式，并增加胶囊客户端的版本、固定CLI和可选本机协作约定。格式、服务端校验与显式转换以[服务端API契约](../../capsule-server/docs/api.md)为准，普通files中的代码仍作为内容管理。本页可通过`capsule guide skills`离线渐进查询，数据模型见`capsule guide data`。
 
 ## 与常规Agent Skill的关系
@@ -81,7 +104,7 @@ writeSync(Number(process.env.CAPSULE_SKILL_READY_FD), JSON.stringify({ url: 'htt
 
 URL必须使用127.0.0.1或localhost、HTTP和明确端口，不能含用户名密码。就绪回执独立于stdout/stderr；15秒内没有回执、返回远端地址、页面不可访问或进程提前退出会停止本次启动并给出诊断。启动登记写入失败同样停止已创建的进程，保留原始错误及清理诊断。普通日志有界保留在本机登记记录。
 
-run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_TOKEN、CAPSULE_LEASE_TOKEN和CAPSULE_ONLYOFFICE_JWT_SECRET；Windows 按环境变量名大小写不敏感地移除。这不是环境白名单，也不会移除其他任意密钥。run只主动设置CAPSULE_SKILL_STATE；UI启动器还设置NAME、COMMIT和READY_FD。CLI中的后三项可能缺失，也可能继承宿主旧值，不能作为当前运行身份；实际cap与commit以run回执为准。直接调用登记CLI不经过这层过滤。
+run 与 UI 启动器继承宿主环境并移除 CAPSULE_TOKEN、CAPSULE_LEASE_TOKEN 和 CAPSULE_ONLYOFFICE_JWT_SECRET。Windows 按环境变量名大小写不敏感地移除。其他环境值仍可继承。两种入口均设置 CAPSULE_SKILL_STATE、CAPSULE_SKILL_NAME 和 CAPSULE_SKILL_COMMIT，UI 启动器另设 CAPSULE_SKILL_READY_FD。实际 Cap 与提交可查 run 回执。直接调用登记 CLI 不经过这层过滤和身份注入。
 
 客户端向 CLI 和协作页面提供 `CAPSULE_CLIENT_CLI`，值为当前安装的 Node CLI 绝对路径。需要读取独立知识文档时，可用 `process.execPath` 和独立参数启动该入口，通过当前用户的连接和读取权限获取指定胶囊的版本。
 

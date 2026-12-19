@@ -25,7 +25,7 @@ export function parseSkill(text) {
     throw new Error("skill name需为1–64个小写字母、数字或单个连字符分隔的名称");
   if (!description || description.length > 1024 || /[<>]/.test(description) || description.startsWith("[TODO:"))
     throw new Error("skill description需为1–1024字符的实际说明，不能包含<>或TODO占位内容");
-  return { name, description };
+  return { name, description, ...(metadata.metadata?.["capsule-media"] === "lazy-v1" ? { lazyMedia: true } : {}) };
 }
 
 export async function loadSkill(root) {
