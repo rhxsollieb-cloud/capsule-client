@@ -92,7 +92,7 @@ Agent通过CLI调用同一客户端，可直接使用node src/cli.mjs，安装�
 
 帮助按auth/capsules/content/database/mounts/versions/office/skills/system/admin/leases分组；`help 组或命令 --json`返回同一命令声明的机器形式。CLI和图形入口复用客户端操作；命令覆盖、输出预算、搜索和批量组织的语义见[CLI说明](docs/cli-parity.md)。
 
-第一次接触胶囊时，用`guide`列出主题，`guide data`了解数据模型，`guide cli`查看单项与批量操作，`guide skills`了解胶囊Skill接口。指南离线读取随包文档，按lines.nextLine续读，也可用--raw取得所选说明正文。
+第一次接触胶囊时，用`guide`列出主题，`guide data`了解数据模型，`guide cli`查看单项与批量操作，`guide skills`了解胶囊 Skill 接口，`guide skill-sdk`查询[远程开发与缓存](docs/skill-sdk.md)。指南离线读取随包文档，按 lines.nextLine 续读，也可用 --raw 取得所选说明正文。
 
 ```sh
 node src/cli.mjs ls /
@@ -100,6 +100,7 @@ node src/cli.mjs help mounts --json
 node src/cli.mjs guide
 node src/cli.mjs guide cli --from 1 --limit 40 --raw
 node src/cli.mjs guide skills --from 1 --limit 40 --raw
+node src/cli.mjs guide skill-sdk --raw
 node src/cli.mjs overview
 node src/cli.mjs where 产品说明.txt
 node src/cli.mjs read 产品说明.txt --from 1 --limit 20

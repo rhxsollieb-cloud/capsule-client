@@ -1,5 +1,7 @@
 # 代码 Skill 与本机协作
 
+远程开发、内部库与原件缓存见 [远程 Skill 开发 SDK](skill-sdk.md)。在客户端执行 `capsule guide skill-sdk --raw` 可离线读取完整说明与示例。
+
 客户端run仅接受code类别的Skill。它沿用Agent Skills的SKILL.md说明形式，并增加胶囊客户端的版本、固定CLI和可选本机协作约定。格式、服务端校验与显式转换以[服务端API契约](../../capsule-server/docs/api.md)为准，普通files中的代码仍作为内容管理。本页可通过`capsule guide skills`离线渐进查询，数据模型见`capsule guide data`。
 
 ## 与常规Agent Skill的关系
@@ -101,7 +103,9 @@ capsule --scope "Print Seed" stat "Print Seed 共享工作区"
 
 `extensions` 从 `GET /api/scopes/{宿主名称}` 取得宿主提交、权限和稳定身份 `incarnation`。Skill 连续调用时将该身份通过 `CAPSULE_SCOPE_INCARNATION` 传给后续带前缀的命令。未传时，客户端在本次命令开始时查询身份。内部库操作使用 `/api/scopes/{宿主名称}/…` 并发送和核对 `X-Capsule-Scope-Incarnation`。同名重建出现 `SCOPE_CHANGED` 时应停下并重新核对工作区。写入回执身份异常时先查原事件和版本，禁止自动重放。
 
-当前支持 `list`、`ls`、`where`、`stat`、`entries`、`read`、`get`、`put`、`put-batch`、`history`、`event`、`events` 及 `lease-*`。原版本 token、租约和权限检查照常生效。`lease-acquire` 命令后的 `--scope content` 等仍指定编辑范围。查询当前账号的 `me` 始终使用外层身份接口。内部库下载直接取自服务端，不复用外层内容缓存或 Git 仓库。未支持的命令以及不支持作用域的服务端会返回错误，不会回退到外层同名胶囊。
+当前支持 `list`、`ls`、`where`、`stat`、`entries`、`read`、`get`、`put`、`put-batch`、`history`、`event`、`events` 及 `lease-*`。原版本 token、租约和权限检查照常生效。`lease-acquire` 命令后的 `--scope content` 等仍指定编辑范围。查询当前账号的 `me` 始终使用外层身份接口。未支持的命令以及不支持作用域的服务端会返回错误，不会回退到外层同名胶囊。
+
+内部库 `get` 每次都向服务端鉴权并核对内部库身份。小原件按服务端、宿主路径、`incarnation`、胶囊名和文件入口隔离缓存。服务端确认强 ETag 未变并返回 304 时，可复用本机字节。返回 200 时读取本次正文。内部库不读取外层同名原件或 Git 同步目录。详见[原件缓存与流量](content-cache.md)。
 
 ## Skill 内部胶囊
 

@@ -41,6 +41,8 @@ export function parseArguments(argv) {
   // or, after the run separator, to the Skill itself.
   const index = argv[0] === "--remote" ? 1 : 0;
   const flag = argv[index];
+  // Bundled reference material remains discoverable with the remote prefix.
+  if (index && ["guide", "help", "--help", "-h"].includes(flag)) return commandArguments(argv.slice(index));
   if (flag !== "--scope" && !flag?.startsWith("--scope=")) return commandArguments(argv);
   const name = flag === "--scope" ? argv[index + 1] : flag.slice("--scope=".length);
   if (!name || flag === "--scope" && name.startsWith("--")) throw new Error("--scope 需要宿主 Skill 名称");

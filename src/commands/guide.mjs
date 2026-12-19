@@ -5,6 +5,7 @@ const topics = {
   data: { title: "胶囊数据规范", summary: "数据类别、存储与统一访问约定。", source: "docs/data-format.md" },
   cli: { title: "CLI 工作流程", summary: "查看目录、预演、写入、批量组织与回执。", source: "docs/cli-parity.md" },
   skills: { title: "代码 Skill 与本机协作", summary: "Skill格式、独立CLI及可选本机页面。", source: "docs/skills.md" },
+  "skill-sdk": { title: "远程 Skill 开发 SDK", summary: "读取远程 Cap、内部库隔离、原件缓存、协同和版本校验。", source: "docs/skill-sdk.md" },
 };
 
 function range(value, fallback, maximum) {

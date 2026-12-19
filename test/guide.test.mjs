@@ -17,6 +17,7 @@ const sources = {
   data: new URL("../docs/data-format.md", import.meta.url),
   cli: new URL("../docs/cli-parity.md", import.meta.url),
   skills: new URL("../docs/skills.md", import.meta.url),
+  "skill-sdk": new URL("../docs/skill-sdk.md", import.meta.url),
 };
 const textLines = (body) => body === "" ? [] : body.split(/\r\n|\n|\r/);
 
@@ -51,6 +52,7 @@ test("guide随命令目录发现，索引与各主题原文在非法配置下仍
     { topic: "data", source: "docs/data-format.md" },
     { topic: "cli", source: "docs/cli-parity.md" },
     { topic: "skills", source: "docs/skills.md" },
+    { topic: "skill-sdk", source: "docs/skill-sdk.md" },
   ]);
   assert.ok(data.topics.every((topic) => !Object.hasOwn(topic, "body")));
   for (const [topic, file] of Object.entries(sources)) {
@@ -73,6 +75,14 @@ test("guide随命令目录发现，索引与各主题原文在非法配置下仍
   assert.equal(schema.offline, true);
   assert.equal(schema.options.limit.maximum, 200);
   assert.equal(schema.options.raw.type, "boolean");
+  assert.match(help("skills"), /guide skill-sdk/);
+  assert.equal(JSON.parse(help("skill-sdk", { json: true })).command, "capsule guide skill-sdk --raw");
+  const sdk = await invoke(["guide", "skill-sdk", "--raw"], env);
+  assert.equal(sdk.code, 0, sdk.stderr);
+  assert.match(sdk.stdout, /readSkillContent/);
+  assert.match(sdk.stdout, /## 验收/);
+  assert.deepEqual(await invoke(["--remote", "guide", "skill-sdk", "--raw"], env), sdk);
+  assert.match((await invoke(["--remote", "help", "skill-sdk"], env)).stdout, /guide skill-sdk/);
   assert.ok(JSON.parse(help("system", { json: true })).commands.some((item) => item.name === "guide"));
 });
 

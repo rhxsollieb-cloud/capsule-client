@@ -7,6 +7,7 @@ export function clientPaths(config) {
     home: config.home,
     database: join(config.home, "client.sqlite"),
     cache: join(config.home, "cache"),
+    contentCache: join(config.home, "content-cache"),
     runs: join(config.home, "runs"),
     skills: join(config.home, "skills"),
     serverUrl: config.serverUrl,

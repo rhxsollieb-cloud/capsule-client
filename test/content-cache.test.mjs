@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtemp, readFile, readdir, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -103,13 +103,24 @@ test("损坏原件缓存重新获取，链接和越界登记拒绝且外部资�
   await writeFile(file, "corruption");
   assert.deepEqual(await body(await revalidatedContent(api, "说明.docx")), state.bytes);
   assert.equal(state.transfers, 2);
-  const external = join(home, "outside.txt"); await writeFile(external, "do not read or change");
-  await unlink(file); await symlink(external, file);
+  const outside = join(home, "outside");
+  await mkdir(outside);
+  const external = join(outside, "outside.txt"); await writeFile(external, "do not read or change");
+  await unlink(file);
+  try {
+    await symlink(external, file);
+  } catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    // Exercise the same real link rejection without requiring developer mode.
+    t.diagnostic("文件符号链接权限受限，使用 Windows 目录联接验证链接拒绝");
+    await symlink(outside, file, "junction");
+  }
   await assert.rejects(revalidatedContent(api, "说明.docx"), { code: "CONTENT_CACHE_INVALID" });
   assert.equal(await readFile(external, "utf8"), "do not read or change");
   await unlink(file);
-  await withClientDatabase(home, (db) => db.prepare("UPDATE content_cache SET file='../outside.txt'").run());
+  await withClientDatabase(home, (db) => db.prepare("UPDATE content_cache SET file='../../outside/outside.txt'").run());
   await assert.rejects(revalidatedContent(api, "说明.docx"), { code: "CONTENT_CACHE_INVALID" });
+  assert.equal(await readFile(external, "utf8"), "do not read or change");
   assert.equal(state.transfers, 2);
 });
 

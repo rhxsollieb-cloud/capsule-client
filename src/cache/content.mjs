@@ -58,10 +58,8 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
   name = capsuleName(name);
   if (entry !== undefined) entry = entryPath(entry);
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > contentLimits.fileBytes) throw new Error("原件缓冲上限无效");
-  // Both the current content cache and synced Git blobs are keyed by the
-  // outer server and cap name, without a host incarnation.
-  const cache = !api.scope && api.config?.home ? new ContentCache(api.config) : undefined;
-  const identity = cache?.identity(name, entry);
+  const cache = api.config?.home ? new ContentCache(api.config) : undefined;
+  const identity = cache?.identity(name, entry, api.scope);
   const read = async () => {
     signal?.throwIfAborted();
     const path = api.path(name, "content", { entry });
@@ -69,10 +67,11 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     const transfer = signal ? AbortSignal.any([signal, deadline]) : deadline;
     let existing = await cache?.read(identity, maxBytes, { signal });
     if (cache && !existing && (entry === undefined || entry === "README.md")) {
-      const alias = cache.identity(name, entry === undefined ? "README.md" : undefined);
+      const alias = cache.identity(name, entry === undefined ? "README.md" : undefined, api.scope);
       existing = await cache.read(alias, maxBytes, { signal });
     }
-    if (cache && allowStreaming) {
+    // Git checkouts are outer-only and carry no host or incarnation.
+    if (!api.scope && cache && allowStreaming) {
       const blob = await syncedBlob(api.config, name, entry, transfer);
       if (blob) {
         const head = await api.response(path, { method: "HEAD", signal: transfer });

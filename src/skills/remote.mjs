@@ -1,0 +1,56 @@
+import { createHash } from "node:crypto";
+import { ApiClient } from "../api/client.mjs";
+import { scopedApi } from "../api/scope.mjs";
+import { revalidatedContent, expectedContentToken } from "../cache/content.mjs";
+import { configuredConnection } from "../operations/auth.mjs";
+import { renewProjectLogin } from "../connection/project-login.mjs";
+import { capsuleName, entryPath } from "../system/paths.mjs";
+
+// Share only concurrent reads under the same credentials and version guard.
+// The normal client cache owns persistent bytes, validation and eviction.
+export function createSkillReader(env = process.env) {
+  const pending = new Map();
+  return async function readSkillContent(name, entry, { scope, incarnation, expectedToken, signal } = {}) {
+    signal?.throwIfAborted();
+    name = capsuleName(name);
+    if (entry !== undefined) entry = entryPath(entry);
+    if (scope !== undefined) {
+      scope = capsuleName(scope);
+      incarnation ??= env.CAPSULE_SCOPE_INCARNATION;
+    } else if (incarnation !== undefined) {
+      throw new Error("内部库身份必须与宿主 scope 一起提供");
+    }
+    expectedToken = expectedContentToken(expectedToken);
+    const config = await renewProjectLogin(configuredConnection(env), env);
+    const outer = new ApiClient(config);
+    const api = scope === undefined ? outer : await scopedApi(outer, scope, incarnation);
+    const read = async () => {
+      const { response, cacheHit, cached } = await revalidatedContent(api, name, entry, { expectedToken, signal });
+      return {
+        name, entry, bytes: Buffer.from(await response.arrayBuffer()),
+        etag: response.headers.get("ETag"), commit: response.headers.get("X-Capsule-Commit"),
+        token: response.headers.get("X-Capsule-Token"), cacheHit, cached,
+      };
+    };
+    // An independent abort signal must not interrupt another caller's read.
+    if (signal) return read();
+    const key = createHash("sha256").update(JSON.stringify([
+      config.home, config.serverUrl, config.token, api.scope, name, entry, expectedToken,
+    ])).digest("hex");
+    const running = pending.get(key);
+    if (running) {
+      const value = await running;
+      return { ...value, bytes: Buffer.from(value.bytes) };
+    }
+    const task = read();
+    pending.set(key, task);
+    try {
+      const value = await task;
+      return { ...value, bytes: Buffer.from(value.bytes) };
+    } finally {
+      pending.delete(key);
+    }
+  };
+}
+
+export const readSkillContent = createSkillReader();

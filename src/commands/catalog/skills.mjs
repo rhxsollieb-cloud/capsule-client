@@ -1,12 +1,12 @@
 import { requiredText, text, version } from "./options.mjs";
 
 export const group = {
-  id: "skills", title: "本机Skill",
+  id: "skills", title: "Skill 运行与远程开发（guide skill-sdk）",
   commands: [
   {
     name: "extensions", arity: [0,0], handler: "extensions",
     options: {},
-    help: "extensions（前置 --scope 宿主名称）\n使用 capsule [--remote] --scope \"Print Seed\" extensions 查询内部库身份、宿主版本和权限。相同前缀可访问内部胶囊。跨命令保存 incarnation 至 CAPSULE_SCOPE_INCARNATION，防止同名重建后误写。",
+    help: "extensions（前置 --scope 宿主名称）\n使用 capsule [--remote] --scope \"Print Seed\" extensions 查询内部库身份、宿主版本和权限。跨命令保存 incarnation 至 CAPSULE_SCOPE_INCARNATION，防止同名重建后误写。运行 capsule guide skill-sdk --raw 查看远程开发和缓存说明。",
   },
   {
     name: "run", arity: [1,1], handler: "run",

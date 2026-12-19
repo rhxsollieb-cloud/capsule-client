@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,7 +66,36 @@ test("查询宿主和外层身份，复用内部身份下载，隔离同名原�
     [prefix, null], ["/api/access/me", null], [target + "/content", incarnation],
   ]);
   assert.equal(await readFile(join(home, "catalog"), "utf8"), "{}");
-  assert.deepEqual(await readdir(home), ["catalog"]);
+  assert.deepEqual(await readdir(join(home, "content-cache", "files")), [], "没有强 ETag 不发布缓存");
+});
+
+test("内部库条件下载兼容旧服务端 200，撤权、回执异常及网络错误不返回旧原件", async t => {
+  const tag = text => '"' + createHash("sha1").update("blob " + text.length + "\0" + text).digest("hex") + '"';
+  let mode = "first";
+  const { home, run, calls } = await fixture(t, (path, init) => {
+    assert.equal(path, target + "/content");
+    const etag = init.headers.get("If-None-Match");
+    assert.equal(etag, mode === "first" ? null : tag(mode === "legacy" ? "one" : "two"));
+    if (mode === "offline") throw new Error("offline");
+    if (mode === "denied") return Response.json({ code: "FORBIDDEN" }, { status: 403 });
+    if (mode === "wrongTag") return new Response(null, { status: 304, headers: { ...headers, ETag: tag("one") } });
+    if (mode === "unconfirmed") return new Response(null, { status: 304, headers: { ETag: etag } });
+    const body = mode === "first" ? "one" : "two";
+    return new Response(body, { headers: { ...headers, "Content-Length": "3", ETag: tag(body) } });
+  });
+  const download = (code = 0) => run(["get", library, "assets/file", join(home, mode)], pinned, code);
+  await download();
+  mode = "legacy";
+  await download();
+  assert.equal(await readFile(join(home, mode), "utf8"), "two");
+  for (const [problem, code] of Object.entries({
+    denied: "FORBIDDEN", wrongTag: "INVALID_RESPONSE", unconfirmed: "SCOPE_RESPONSE_INVALID", offline: "NETWORK_ERROR",
+  })) {
+    mode = problem;
+    assert.equal((await download(1)).error.code, code);
+    await assert.rejects(readFile(join(home, mode)), { code: "ENOENT" });
+  }
+  assert.equal(calls.length, 6);
 });
 
 test("批量提交先绑定宿主，内部租约与原件全程使用同一身份及逐文件版本", async t => {

@@ -11,7 +11,7 @@ export const group = {
   {
     name: "guide", arity: [0, 1], handler: "guide", offline: true,
     options: { from: integer(1, 1000000), limit: integer(1, 200) },
-    help: "guide [data|cli|skills] [--from 行号 --limit 行数]\n离线读取随包说明。data为数据规范，cli为日常及批量操作，skills为Skill格式与本机协作。无主题列索引；默认60行、最多200行，按lines.nextLine或next续读。",
+    help: "guide [data|cli|skills|skill-sdk] [--from 行号 --limit 行数]\n离线读取随包说明。data 为数据规范，cli 为日常及批量操作，skills 为 Skill 格式，skill-sdk 为远程开发、内部库和缓存。无主题列索引，默认 60 行，最多 200 行，按 lines.nextLine 续读。",
   },
   {
     name: "paths", arity: [0, 0], handler: "paths",

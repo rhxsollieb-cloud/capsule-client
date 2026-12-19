@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { withClientDatabase } from "../storage/database.mjs";
 import { withCacheLock } from "./lock.mjs";
 
-export const contentLimits = Object.freeze({ fileBytes: 16 * 1024 * 1024, totalBytes: 128 * 1024 * 1024, entries: 256 });
+export const contentLimits = Object.freeze({ fileBytes: 16 * 1024 * 1024, totalBytes: 512 * 1024 * 1024, entries: 2048 });
 export const strongContentTag = (value) => typeof value === "string" && /^"[a-f0-9]{40}(?:[a-f0-9]{24})?"$/.test(value);
 const invalid = () => Object.assign(new Error("原件缓存路径或登记无效，请核对本机缓存"), { code: "CONTENT_CACHE_INVALID", status: 409 });
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
@@ -37,8 +37,11 @@ export class ContentCache {
     this.root = join(config.home, "content-cache");
     this.files = join(this.root, "files");
   }
-  identity(name, entry) {
-    const key = hash(JSON.stringify([this.config.serverUrl, name, entry ?? null]));
+  identity(name, entry, scope) {
+    // Preserve existing outer keys. Scoped locks and files must distinguish
+    // hosts and each new library created under the same host name.
+    const origin = scope ? [this.config.serverUrl, scope.prefix, scope.incarnation] : [this.config.serverUrl];
+    const key = hash(JSON.stringify([...origin, name, entry ?? null]));
     return { key, name, entry: entry ?? "", file: key + ".bin" };
   }
   async prepare() { directory(this.root); directory(this.files); directory(join(this.root, "locks")); }

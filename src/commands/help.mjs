@@ -7,6 +7,10 @@ function machineCommand(command) {
 }
 
 export function help(topic, { json = false } = {}) {
+  if (topic === "skill-sdk") {
+    const guide = { topic, title: "远程 Skill 开发 SDK", command: "capsule guide skill-sdk --raw" };
+    return json ? JSON.stringify(guide, null, 2) + "\n" : guide.title + "\n" + guide.command + "\n";
+  }
   if (topic && Object.hasOwn(commands, topic)) {
     const command = commandDefinition(topic);
     return json ? JSON.stringify(machineCommand(command), null, 2) + "\n" : `capsule ${command.help}\n${notes}\n`;

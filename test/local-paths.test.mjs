@@ -15,6 +15,7 @@ test("本机地址与UI端口一致，paths只读且不暴露凭据", async (t) 
   const paths = clientPaths(config);
   assert.equal(paths.clientUrl, "http://127.0.0.1:5999");
   assert.equal(paths.database, join(home, "client.sqlite"));
+  assert.equal(paths.contentCache, join(home, "content-cache"));
   assert.equal(existsSync(home), false);
   assert.equal(JSON.stringify(paths).includes("private-token"), false);
 });
