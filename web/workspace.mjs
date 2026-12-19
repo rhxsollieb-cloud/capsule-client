@@ -12,6 +12,7 @@ import { DocumentHeader } from "./document-header.mjs";
 import { SkillView } from "./skill.mjs";
 import { ActivitySession } from "./activity.mjs";
 import { canCreate, canEdit } from "./permissions.mjs";
+import { branchUpdate } from "./mount-paths.mjs";
 
 export class Workspace {
   constructor({ inspector, onError, onChanged, onCreate, onCopy, onRename, onCopyPath, onMergeDownload, onRun, onUpload, onRevert }) {
@@ -77,11 +78,16 @@ export class Workspace {
       if (this.cap) this.chrome();
     }
   }
-  unlinked(item) {
-    if (this.item?.path !== item.path || this.item?.name !== item.name) return;
-    this.item = { ...this.item, path: undefined };
+  unlinked(item, to) {
+    const selected = branchUpdate(item.path, to)(this.item);
+    this.mountContext(this.item, selected);
+  }
+  mountContext(previous, selected) {
+    if (!this.item || previous.name !== this.item.name || previous.path !== this.item.path || selected === this.item) return;
+    selected = { ...this.item, path: selected.path, hasChildren: selected.hasChildren };
+    this.item = selected;
     if (this.cap) this.chrome();
-    else this.header.update({ name: item.name, kind: item.kind, path: item.name, controls: { state: "loading", statusText: "读取中" }, contextKey: `loading-${this.selection}` });
+    else this.header.update({ name: selected.name, kind: selected.kind, path: selected.path || selected.name, controls: { state: "loading", statusText: "读取中" }, contextKey: `loading-${this.selection}` });
   }
   removed(name) {
     if (this.cap?.name === name) this.editor?.close?.();

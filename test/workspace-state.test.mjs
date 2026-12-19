@@ -220,6 +220,22 @@ test("整cap草稿核对覆盖其它文件和数据表，断链保留草稿并�
   assert.equal(workspace.databaseDrafts.get("资料\0logs"), table);
 });
 
+test("移动和断开另一入口时，当前下级正文保留，只更新标题中的路径", () => {
+  const draft = { dirty: true };
+  const item = { name: "文档", path: "/乙/父/子/文档", kind: "markdown" };
+  const paths = [];
+  const workspace = Object.assign(Object.create(Workspace.prototype), {
+    cap: { name: "文档" }, item, editor: { drafts: new Map([["文档", draft]]) },
+    chrome() { paths.push(this.item.path); },
+  });
+  workspace.unlinked({ name: "子", path: "/甲/父/子" }, "/目标/子");
+  workspace.unlinked({ name: "子", path: "/其他/子" });
+  workspace.unlinked({ name: "子", path: "/目标/子" });
+  assert.deepEqual(paths, ["/目标/子/文档", undefined]);
+  assert.equal(workspace.item.name, "文档");
+  assert.equal(workspace.editor.drafts.get("文档"), draft);
+});
+
 test("清除其它cap仅移除它的所有草稿，保留当前内容和相近名称", () => {
   const current = { name: "保留" };
   const workspace = Object.assign(Object.create(Workspace.prototype), {

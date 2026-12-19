@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { posix } from "node:path";
-import { virtualPath } from "./mounts.mjs";
+import { sameMount, virtualPath } from "./mounts.mjs";
 import { capsuleName } from "../system/paths.mjs";
 
 const previewFields = ["prepared", "dryRun", "canApply", "name", "targetName", "token", "mountsToken", "path", "affectedPositions", "blockedReasons", "plan"];
@@ -18,6 +18,17 @@ export function renameDestination(plan) {
   return plan.into === undefined ? undefined : posix.join(renameSegments(plan.into, plan), plan.name);
 }
 
+function recordAlias(groups, path, selected, name) {
+  const segments = path.split("/");
+  const index = segments.indexOf(posix.basename(selected));
+  if (index < 1 || posix.basename(path) !== name) return false;
+  const root = segments.slice(0, index + 1).join("/");
+  if (root === selected || !sameMount(root, selected)) return false;
+  if (!groups.has(root)) groups.set(root, new Set());
+  groups.get(root).add(path.slice(root.length));
+  return true;
+}
+
 export function validRenameRange(rows, finalPath, plan, { blocked = false } = {}) {
   if (!Array.isArray(rows)) return false;
   const destination = renameDestination(plan);
@@ -25,23 +36,40 @@ export function validRenameRange(rows, finalPath, plan, { blocked = false } = {}
   if (finalPath !== destination) return false;
   const seen = new Set();
   const destinations = new Set();
+  const movedSuffixes = new Set();
+  const aliases = new Map();
   try {
     for (const row of rows) {
-      if (!fields(row, ["from", "path", "name"]) || virtualPath(row.from, { root: false }) !== row.from ||
-          !row.from.split("/").includes(plan.sourceName) || seen.has(row.from)) return false;
+      if (!fields(row, ["from", "path", "name"])) return false;
+      if (row.from !== null) {
+        if (virtualPath(row.from, { root: false }) !== row.from ||
+            !row.from.split("/").includes(plan.sourceName) || seen.has(row.from)) return false;
+        seen.add(row.from);
+      }
+      if (row.path !== null) {
+        if (virtualPath(row.path, { root: false }) !== row.path || (!blocked && destinations.has(row.path))) return false;
+        destinations.add(row.path);
+      }
+      if (row.from === null || row.path === null) {
+        if (!destination || !recordAlias(aliases, row.from ?? row.path, row.from === null ? destination : plan.path, row.name)) return false;
+        continue;
+      }
       const moved = destination && (row.from === plan.path || row.from.startsWith(plan.path + "/"));
       const path = moved ? destination + renameSegments(row.from.slice(plan.path.length), plan) : renameSegments(row.from, plan);
-      if (row.path !== path || row.name !== posix.basename(path) || (!blocked && destinations.has(path))) return false;
-      seen.add(row.from);
-      destinations.add(path);
+      if (row.path !== path || row.name !== posix.basename(path)) return false;
+      if (moved) movedSuffixes.add(row.from.slice(plan.path.length));
     }
   } catch { return false; }
-  return !destination || seen.has(plan.path);
+  // Each extra visible root must include precisely the same subtree as the selected mount.
+  for (const suffixes of aliases.values())
+    if (suffixes.size !== movedSuffixes.size || [...suffixes].some((suffix) => !movedSuffixes.has(suffix))) return false;
+  return !destination || movedSuffixes.has("");
 }
 
 export function sameRenameRange(expected, actual) {
-  const bySource = new Map(expected.map((row) => [row.from, row.path]));
-  return expected.length === actual.length && actual.every(({ from, path }) => bySource.get(from) === path);
+  const key = ({ from, path, name }) => JSON.stringify([from, path, name]);
+  const changes = new Set(expected.map(key));
+  return expected.length === actual.length && actual.every((row) => changes.delete(key(row)));
 }
 
 function reviewDigest(plan, path, rows, reasons) {

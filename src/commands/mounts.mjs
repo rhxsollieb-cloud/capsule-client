@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { whereCapsule } from "../operations/discovery.mjs";
-import { listMounts, mountCapsule, moveMount, positionMount, unmountMount, virtualPath } from "../operations/mounts.mjs";
+import { listMounts, mountCapsule, moveMount, unmountMount, virtualPath } from "../operations/mounts.mjs";
+import { inspectMount, previewMount, previewMove, previewUnmount } from "../operations/mount-preview.mjs";
 import { capsuleName } from "../system/paths.mjs";
 
 const failure = (message, status, code) => Object.assign(new Error(message), { status, code });
@@ -38,25 +39,17 @@ async function moveCommand(api, positional, values) {
     throw failure("目标不能是源位置或其子位置", 400, "BAD_REQUEST");
   if (!dryRun) return moveMount(api, { path, to, token: values.token });
 
-  const targetParent = posix.dirname(to);
-  const [position] = await Promise.all([
-    positionMount(api, path),
-    targetParent === "/" ? undefined : listMounts(api, { path: targetParent, limit: 1 }),
-  ]);
-  if (position?.path !== path || typeof position.token !== "string" || !position.token ||
-      !Array.isArray(position.items) || !position.items.some((item) => item?.path === path && item.name === name) ||
-      position.items.some((item) => typeof item?.path !== "string" || typeof item.name !== "string" ||
-        (item.path !== path && !item.path.startsWith(path + "/")))) throw invalidResponse();
-  return {
-    dryRun: true, path, to, token: position.token, affected: position.items.length,
-    items: position.items.map((item) => ({ name: item.name, from: item.path, path: to + item.path.slice(path.length) })),
-  };
+  return previewMove(api, path, to);
 }
 
 export function mountCommand(api, { command, positional, values }) {
   if (command === "ls") return listMounts(api, { path: positional[0] || "/", ...values });
-  if (command === "mount") return mountCapsule(api, { name: positional[0], path: positional[1] });
-  if (command === "position") return positionMount(api, positional[0]);
+  if (command === "mount") {
+    const input = { name: positional[0], path: positional[1] };
+    return values["dry-run"] ? previewMount(api, input) : mountCapsule(api, input);
+  }
   if (command === "move") return moveCommand(api, positional, values);
-  return unmountMount(api, { path: positional[0], token: values.token });
+  const path = virtualPath(positional[0], { root: false });
+  if (command === "position") return inspectMount(api, path);
+  return values["dry-run"] ? previewUnmount(api, path) : unmountMount(api, { path, token: values.token });
 }

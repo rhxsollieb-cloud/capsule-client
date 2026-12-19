@@ -11,7 +11,9 @@
 | entry | 当前目录cap内的原生相对路径 | entries 名称 |
 | commit与token | commit指某次Git内容及元数据版本；当前token保护写入 | stat 名称、history 名称 |
 
-同一个cap的多处挂载指向同一实体，不复制内容。两个不同cap独立拥有内容和Git，不通过挂载或相对路径共享数据。cap是管理、版本与隔离单位；已提交版本保持不变，更新在原cap形成新提交。
+同一个 cap 可以有多个父级。每一条挂载只记录直接父级和子级的实体身份，顶层挂在根目录。所有入口展开同一组下级，服务端禁止循环。路径由这些关系组成，`where` 列出的多条路径可能对应同一条直接关系。不同 cap 各自拥有内容和 Git，新增入口不会复制原件。
+
+旧目录升级时，同一父子关系合并一次，原有路径保留。以前只在某个入口下显示的子级会出现在同一父级的其他入口。升级后重新预演位置操作，核对新范围和版本。客户端本机缓存按胶囊保存，无需按路径复制。
 
 知识库界面看似文件项目，物理存储不随虚拟路径搬动。名称是当前库的定位键，清除后同名重建属于新实体，旧token不能跨重建使用。名称按服务端规则归一化并核对唯一性；虚拟挂载末段等于完整cap名称。名称可以是中文，code的SKILL.md内另有机器用skill name，区别见`guide skills`。
 
@@ -76,13 +78,13 @@ query按类别检索实际文本或只读查询SQLite；search按虚拟范围去
 
 长期编辑另用顶层SQLite的cap租约，content/details/database独占、office协作共享，不在cap内部加锁登记。lease-status/acquire/renew/release与--lease提供Agent入口；EDIT_BUSY显示当前持有者，EDIT_LEASE_LOST保留草稿并重新获取，不能自动换token强写。粒度、快速释放和异常回收见[并发说明](../../capsule-server/docs/concurrency.md)。
 
-位置move/unmount使用position取得的子树token。整cap清除使用removal预览返回的实体token与mountsToken，两者都要核对。organize用独立baseline预演mount/move/unmount，正式提交只涉及位置事务，续页查receipt，不能重放计划翻页。
+`position` 返回当前路径下的 `items`、同一父子关系的其他可见入口 `aliases` 和位置 `token`。`move` 和 `unmount` 提交时沿用原位置 token。移动从旧父级移除该关系，再挂到目标父级，影响两边的全部入口。整 cap 清除使用 `removal` 预览返回的实体 token 与 mountsToken，两者都要核对。`organize` 用独立 baseline 预演 mount、move、unmount，正式提交只涉及位置事务，续页查 receipt，不能重放计划翻页。
 
-管理员用 `rename 旧名称或虚拟路径 新名称 --dry-run --out 改名计划.json` 预演，核对后以 `rename --plan 改名计划.json` 提交。指定精确源挂载和 `--into` 可同时移动该处整棵子树。同一 cap 保留数据、历史和权限，全部挂载随名称更新。改名成功后使用新名称或新虚拟路径访问。正文的已知引用可通过 `edit --prepare` 与 `edit --plan` 按原件、原版本精确替换，外部脚本按新路径更新。客户端同步缓存和本机 Skill 登记按名称索引，改名后需使用新名称同步或登记。
+使用 `rename 旧名称或虚拟路径 新名称 --dry-run --out 改名计划.json` 预演，核对后以 `rename --plan 改名计划.json` 提交。管理员指定精确源挂载和 `--into` 可同时更改直接父级，预演列出所有新增、移除和更名的路径。同一 cap 保留数据、历史和权限，全部挂载随名称更新。改名成功后使用新名称或新虚拟路径访问。正文的已知引用可通过 `edit --prepare` 与 `edit --plan` 按原件、原版本精确替换，外部脚本按新路径更新。客户端同步缓存和本机 Skill 登记按名称索引，改名后需使用新名称同步或登记。
 
 revert按目标commit恢复内容和当时元数据，然后生成新提交，保留历史；回撤后仍使用当前名称和挂载。回撤和清除经过持久事件队列，先查原event/eventId的终态再判断结果。网络中断、超时或uncertain先查询实际结果与原事件。
 
-断链只移除当前叶挂载，保留cap及版本；清除删除整个cap、全部挂载和独立Git，不能通过revert找回。清除前核对阻止原因和完整范围；有子挂载、未完事件或活跃Office时可能被拒绝。
+断开挂载允许有下级，只移除指定父子关系，保留胶囊、版本及全部下级关系。最后一条可见路径消失后，仍可从 `list` 或“全部 cap”找到胶囊，重新挂载后恢复下级路径。清除会删除整个 cap、全部挂载和独立 Git，不能通过 revert 找回。清除前核对阻止原因和完整范围，有子挂载、未完事件或活跃 Office 时可能被拒绝。
 
 永久清除、全局位置organize及其回执只允许admin。员工和凭据各用自身revision；cap三档访问使用自己的revision，不能拿cap token代替。凭据撤销、登录会话到期、员工禁用或权限改变在请求和实际写入/队列执行前重查；审计以实际主体、credentialId及eventId归因，不保存正文、密码与令牌。权限降为只读或无访问会使旧编辑占用失效，不因重新开放而复活；Office只读使用view配置，保存仍核对原身份与版本。
 

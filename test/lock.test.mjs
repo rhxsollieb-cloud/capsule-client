@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { lstat, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { withCacheLock } from "../src/cache/lock.mjs";
@@ -63,9 +63,18 @@ test("空锁、非法owner、大锁与符号链接不被误删或当作活PID", 
     assert.equal(await readFile(file, "utf8"), body);
   }
   await rm(file);
-  const outside = join(directory, "other");
+  const target = join(directory, "outside");
+  await mkdir(target);
+  const outside = join(target, "other");
   await writeFile(outside, "keep");
-  await symlink(outside, file);
+  try { await symlink(outside, file); }
+  catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    // A directory junction is a real reparse point even without symlink privileges.
+    await symlink(target, file, "junction");
+    assert.equal(await readFile(join(file, "other"), "utf8"), "keep");
+    t.diagnostic("Windows 未授予文件符号链接权限，使用真实目录联接验证锁保护");
+  }
   await assert.rejects(withCacheLock(file, async () => assert.fail("链接锁不能进入")), (error) => error.code === "CACHE_LOCK_INVALID");
   assert.equal(await readFile(outside, "utf8"), "keep");
   assert.equal((await lstat(file)).isSymbolicLink(), true);

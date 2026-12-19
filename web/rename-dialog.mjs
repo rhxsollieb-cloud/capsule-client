@@ -1,14 +1,15 @@
 import { action } from "./api.mjs";
 import { directoryKinds, formField, node } from "./dom.mjs";
+import { canEdit, currentIdentity } from "./permissions.mjs";
 
 export function renameProjection(result) {
-  const paths = new Map(result.movedPositions.map(({ from, path }) => [from, path]));
+  const paths = new Map(result.movedPositions.filter(row => row.from != null).map(({ from, path }) => [from, path]));
   const update = (item) => {
     if (!item) return item;
-    const path = paths.get(item.path);
+    const path = paths.has(item.path) ? paths.get(item.path) ?? undefined : item.path;
     if (item.name === result.previousName)
-      return { ...item, name: result.name, path: path || item.path, commit: result.commit, token: result.token, permissions: result.permissions };
-    return path ? { ...item, path } : item;
+      return { ...item, name: result.name, path, commit: result.commit, token: result.token, permissions: result.permissions };
+    return path !== item.path ? { ...item, path } : item;
   };
   return { paths, update };
 }
@@ -22,6 +23,7 @@ function checkDrafts(draftState, source, target) {
 }
 
 export function renameDialog({ dialogs, draftState, finishOffice, onRenamed }, item) {
+  const owner = currentIdentity()?.principal?.id;
   const view = dialogs.form("重命名 cap");
   const input = node("input", "property-input");
   input.value = item.name;
@@ -69,6 +71,7 @@ export function renameDialog({ dialogs, draftState, finishOffice, onRenamed }, i
     view.error.textContent = "";
     let saved, submitted = false;
     try {
+      if (owner !== currentIdentity()?.principal?.id || !canEdit(item)) throw new Error("登录身份或权限已变化，请重新核对。");
       checkDrafts(draftState, item.name, to);
       if (!applying) {
         scope.replaceChildren();
@@ -83,7 +86,8 @@ export function renameDialog({ dialogs, draftState, finishOffice, onRenamed }, i
         const rows = result.affectedPositions;
         scope.append(node("p", "dialog-message", rows.length ? `共更新 ${rows.length} 个位置` : "当前没有挂载，改名后可在“全部 cap”查看。"));
         const paths = node("ul", "management-paths");
-        for (const row of rows) paths.append(node("li", "mono", row.from + " → " + row.path));
+        for (const row of rows) paths.append(node("li", "mono", row.from == null ? "新增入口 " + row.path
+          : row.path == null ? "移除入口 " + row.from : row.from + " → " + row.path));
         if (rows.length) scope.append(paths);
         if (!result.canApply || result.blockedReasons?.length) {
           view.error.textContent = result.blockedReasons?.join("。") || "暂时无法改名，请核对影响范围。";

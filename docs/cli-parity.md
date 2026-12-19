@@ -28,14 +28,28 @@ capsule import-batch 清单.json --verify --out 导入回执.json
 ]
 ```
 
-移动只有一处可见挂载的胶囊时，用全名预演即可。再使用预演返回的 `path` 和子树 `token` 提交，目标末段由父路径与原名称组成。
+虚拟挂载记录直接父胶囊与子胶囊的关系，顶层的父位置是 `/`。`where 名称` 分页列出全部可见路径，`ls 路径` 展开该路径下的直属子项。即使入口不同，同一胶囊展开的下级也相同。向某个父胶囊挂载一次即可。先预演挂载，再查看位置和断开范围。
+
+```sh
+capsule mount 词形索引.md /知识库.md/摄影.md/词形索引.md --dry-run
+capsule mount 词形索引.md /知识库.md/摄影.md/词形索引.md
+capsule position /知识库.md/摄影.md/词形索引.md
+capsule unmount /知识库.md/摄影.md/词形索引.md --dry-run
+capsule unmount /知识库.md/摄影.md/词形索引.md --token TOKEN
+```
+
+`mount --dry-run` 核对胶囊、目标父路径和是否已挂载。`targetAliases` 列出同一目标父级下的其他可见路径。即使胶囊当前没有可见路径，重新挂载时也会显示其已有下级。预演不展开这部分下级。`unmount` 只断开一条父子关系，允许带下级。此父胶囊所有入口下的对应路径同时消失，胶囊、内部父子关系和来自其他父级的挂载保留。
+
+移动只有一条可见路径的胶囊时，用全名预演即可。再使用预演返回的 `path` 和位置 `token` 提交，目标末段由父路径与原名称组成。
 
 ```sh
 capsule move 词形索引.md --into /知识库.md/术语表.md --dry-run
 capsule move /知识库.md/摄影.md/词形索引.md --into /知识库.md/术语表.md --token TOKEN
 ```
 
-多处可见挂载须指定源虚拟路径。移动带上选定挂载的整棵子树。预演核对源子树与目标父位置，写权限、目标冲突和原 token 由实际提交校验。大子树可用 `--out` 保留完整范围。
+多条可见路径须指定源虚拟路径。移动会从源父级的所有入口移除这棵子树，并在目标父级的所有入口显示它。`position`、`unmount --dry-run` 和 `move --dry-run` 的 `items` 只展开指定路径的子树，`aliases` 列出同一父子关系的其他可见根路径。预演的 `affected` 是选定入口下的路径数，包含自身。移动的 `targetAliases` 列出目标处额外出现的可见根路径。这些入口的子路径后缀相同。可用 `--out` 保存完整响应。
+
+单次预演只读，使用当前身份可见的路径，提交时由服务端核对写权限、循环和目标冲突。移动和断开须使用原位置 token。目标父级在预演后仍可能变化，需要同时固定源与目标时，管理员可使用 `organize` 的全库基线。
 
 管理员及有权编辑源 cap、每处直接父节点和所有后代且可读全部祖先的编辑者均能原地重命名。只有管理员可以同时移动指定挂载和子树。`--into` 要求源为精确虚拟路径，目标父路径为 `/` 时移到顶层。保存预演后可直接提交原计划。
 
@@ -44,7 +58,7 @@ capsule rename /知识库.md/摄影.md '《电影摄影》.md' --into / --dry-ru
 capsule rename --plan 改名计划.json
 ```
 
-预演给出 `canApply`、`affectedPositions` 和 `blockedReasons`。回执给出最终路径、变更映射与 `eventId`。重命名同步更新每处挂载及其子路径，选定挂载的子树移到目标父位置。只改名时可省略 `--into`，源也可用全库唯一名称。双 token 提交仍可用。提交结果未知时先用 `stat 新名称` 和 `event 事件ID` 核对，未取得 ID 时查 `events`。
+预演给出 `canApply`、`affectedPositions` 和 `blockedReasons`。回执给出最终路径、`movedPositions` 与 `eventId`。重命名同步更新每处挂载及其子路径。指定 `--into` 会同时变更直接父级，覆盖源与目标父胶囊的全部入口。变更清单用 `from` 和 `path` 表示旧路径与新路径。其他入口下消失的路径为 `path: null`，新增的路径为 `from: null`。只改名时可省略 `--into`，源也可用全库唯一名称。双 token 提交仍可用。提交结果未知时先用 `stat 新名称` 和 `event 事件ID` 核对，未取得 ID 时查 `events`。
 
 更新导航文字时，先查看精确匹配数和当前版本。预演 `canApply` 为 true 时，用返回的正文 token 提交，只有明确使用 `--all` 才会替换全部匹配。
 
@@ -79,7 +93,7 @@ capsule organize --plan plan.json
 capsule organize --receipt RECEIPT
 ```
 
-批量整理沿用文件中的基线。读到版本冲突时重新核对范围和计划。相同命令的旧格式、预演和回执分页见下文。
+批量整理沿用文件中的基线。同一父子关系只需操作一次。按 `index` 核对每条操作展开出的路径。一个 `move` 还可能包含其他入口下的 `unmount` 和 `mount`。`counts.operations` 是输入操作数，`counts.affected` 是展开的路径变动数。文件保存完整计划和当前预演页，按 `nextOffset` 续查。读到版本冲突时重新核对范围和计划。预演和回执分页见下文。
 
 ## 覆盖表
 
@@ -87,7 +101,7 @@ capsule organize --receipt RECEIPT
 | --- | --- | --- |
 | 连接与登录 | connection/login/logout/password-change、me/whoami | 前端与CLI共用Authentication和ConnectionStore；隐藏输入或密码文件，不保存密码；人和Agent统一账户密码、默认共享同一配置的12h会话与权限，Agent非交互用--password-file文件或- |
 | cap创建、导入、改名、概要、正文、原件、详述与清除 | create/import/import-batch/copy/rename/stat/update/read/put/get/details/write-details/removal/delete | import导入一个原生目录，import-batch按清单导入多项并可挂载。改名与清除预览均核对实体token与挂载范围token |
-| 虚拟位置 | ls/mount/position/move/unmount/where | where列出可见挂载；move可从唯一挂载预演，作用于位置子树 |
+| 虚拟位置 | ls/mount/position/move/unmount/where | where 列出可见路径，挂载、移动和断开均可预演，变更作用于直接父子关系 |
 | 位置批量规划 | organize inspect/prepare/dry-run/apply/receipt | 支持mount/move/unmount按序计划及同一目录事务提交；内容写入各用cap版本 |
 | 版本与未知结果 | history/revert/event/events/sync，稳定HTTP错误码和未知结果提示 | 回撤形成新提交；超时、网络中断先核对回执，不自动换基线或重放 |
 | 缓存复用 | sync、run及Skill注册共享跨进程缓存锁 | 同提交与完整本地对象复用；新版本可增量下载，changed只表示checkout变化。默认等锁30秒，CACHE_BUSY及异常锁见[缓存架构](architecture.md#同步与运行) |

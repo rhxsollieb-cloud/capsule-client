@@ -73,8 +73,17 @@ test("本地界面提供静态模块和会话，凭据留在客户端", async (t
   assert.match(script.headers.get("Content-Type"), /javascript/);
   const head = await fetch(app.url + "/app.mjs", { method: "HEAD" });
   assert.equal(await head.text(), "");
-  await writeFile(join(directory, "secret.mjs"), "private");
-  await symlink(join(directory, "secret.mjs"), join(webRoot, "linked.mjs"));
+  const target = join(directory, "outside");
+  await mkdir(target);
+  await writeFile(join(target, "secret.mjs"), "private");
+  const linked = join(webRoot, "linked.mjs");
+  try { await symlink(join(target, "secret.mjs"), linked); }
+  catch (error) {
+    if (process.platform !== "win32" || error.code !== "EPERM") throw error;
+    await symlink(target, linked, "junction");
+    assert.equal((await fetch(app.url + "/linked.mjs/secret.mjs")).status, 403);
+    t.diagnostic("Windows 未授予文件符号链接权限，使用真实目录联接验证静态路径保护");
+  }
   assert.equal((await fetch(app.url + "/linked.mjs")).status, 403);
   assert.equal((await fetch(app.url + "/%2e%2e%2fsecret.mjs")).status, 403);
 });

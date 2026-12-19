@@ -56,6 +56,8 @@ export function validateValues(command, values, positional = []) {
     if (values["dry-run"] && values.token !== undefined) throw new Error("move预演不携--token");
     if (!values["dry-run"] && !values.token) throw new Error("移动需要--token，请先预演或读取源子树");
   }
+  if (command === "unmount" && (values["dry-run"] ? values.token !== undefined : !values.token))
+    throw new Error("unmount 预演使用 --dry-run，提交使用 --token 原位置版本");
   if (command === "rename") {
     if (values.plan !== undefined) {
       if (!values.plan || positional.length || ["dry-run", "into", "token", "mounts-token"].some((key) => values[key] !== undefined))

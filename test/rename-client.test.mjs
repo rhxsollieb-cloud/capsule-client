@@ -91,6 +91,43 @@ test("被阻止的预演和互斥参数均不允许提交", async () => {
   assert.equal(calls, 1);
 });
 
+test("改名移动逐条校验其他入口的增减路径、子树和完整回执", async () => {
+  const into = "/归档.md";
+  const destination = into + "/" + target;
+  const removed = "/管理.md" + path;
+  const added = "/主题.md" + destination;
+  const child = "用语.md";
+  const mapping = [
+    { from: path, path: destination, name: target },
+    { from: path + "/" + child, path: destination + "/" + child, name: child },
+    { from: "/素材.md/" + source, path: "/素材.md/" + target, name: target },
+    { from: removed, path: null, name: source },
+    { from: removed + "/" + child, path: null, name: child },
+    { from: null, path: added, name: target },
+    { from: null, path: added + "/" + child, name: child },
+  ];
+  const preview = { name: source, targetName: target, affectedPositions: mapping, path: destination, blockedReasons: [], ...baseline };
+  const saved = { name: target, previousName: source, commit: "commit", token: "after", movedPositions: mapping.toReversed(), path: destination, eventId: "rename-event" };
+  const api = new ApiClient({ serverUrl: "http://backend.invalid" }, async (_, init) => Response.json(init.method === "GET" ? preview : saved));
+  const args = parseArguments(["rename", path, target, "--into", into, "--dry-run"]);
+  const prepared = await dispatch(args, api);
+  const apply = parseArguments(["rename", "--plan", "-"]);
+  assert.deepEqual(await dispatch(apply, api, stdin(prepared)), saved);
+  const changed = mapping.map((row) => row.from !== null ? row : { ...row, path: "/其他.md" + row.path });
+  await assert.rejects(dispatch(apply, api, stdin({ ...prepared, affectedPositions: changed })), { code: "RENAME_PLAN_INVALID" });
+  saved.movedPositions = changed;
+  await assert.rejects(dispatch(apply, api, stdin(prepared)), { code: "INVALID_RESPONSE", unknownResult: true });
+  for (const invalid of [
+    mapping.slice(0, -1),
+    [...mapping, mapping.at(-1)],
+    mapping.map((row) => row.from === null ? { ...row, path: row.path.replace(into, "/错误父级.md") } : row),
+    mapping.map((row) => row.path === null ? { ...row, from: "/其他.md/" + source } : row),
+  ]) {
+    preview.affectedPositions = invalid;
+    await assert.rejects(dispatch(args, api), { code: "INVALID_RESPONSE" });
+  }
+});
+
 test("改名拒绝残缺的基线、无效位置及不明成功回执", async () => {
   assert.throws(() => parseArguments(commitArgs.slice(0, -2)), /--token和--mounts-token/);
   assert.throws(() => parseArguments([...commitArgs, "--dry-run"]), /预演不携/);

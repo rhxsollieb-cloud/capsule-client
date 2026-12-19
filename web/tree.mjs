@@ -2,18 +2,20 @@ import { action } from "./api.mjs";
 import { button, node, replace } from "./dom.mjs";
 import { icon } from "./icons.mjs";
 import { TreeActions } from "./tree-actions.mjs";
-import { redrawTree, refreshTreeBackground } from "./tree-refresh.mjs";
+import { redrawTree, refreshTreeBackground, syncMountContext } from "./tree-refresh.mjs";
+import { branchUpdate } from "./mount-paths.mjs";
 
 const sameItem = (item, selected) => item === selected || Boolean(item && selected?.name === item.name && (!item.path || selected.path === item.path));
 
 export class KnowledgeTree {
-  constructor(element, { onSelect, onRequestSelect, onError, onEmpty, onViewChanged, onManage, nodeActions, onBindRow, iconForItem, request = action }) {
+  constructor(element, { onSelect, onRequestSelect, onError, onEmpty, onViewChanged, onManage, onMountContext, nodeActions, onBindRow, iconForItem, request = action }) {
     this.element = element;
     this.onSelect = onSelect;
     this.onRequestSelect = onRequestSelect;
     this.onError = onError;
     this.onEmpty = onEmpty;
     this.onViewChanged = onViewChanged;
+    this.onMountContext = onMountContext;
     this.onBindRow = onBindRow;
     this.iconForItem = iconForItem;
     this.requestData = request;
@@ -50,13 +52,38 @@ export class KnowledgeTree {
     for (const state of [this, this.filterSnapshot]) {
       if (!state) continue;
       state.selected = update(state.selected);
-      state.items = state.items.map(update);
-      state.expanded = new Map([...state.expanded].map(([path, page]) => [
-        paths.get(path) || path, { ...page, items: page.items?.map(update) },
+      const retained = item => paths.get(item.path) !== null;
+      state.items = state.items.filter(retained).map(update);
+      state.expanded = new Map([...state.expanded].filter(([path]) => paths.get(path) !== null).map(([path, page]) => [
+        paths.get(path) || path, { ...page, items: page.items?.filter(retained).map(update) },
       ]));
     }
+    await this.refreshPositions();
+  }
+  async refreshPositions(from, to) {
+    // The same direct relation may appear in many branches, including
+    // collapsed paths and a saved tree behind search. Drop every old copy
+    // before reloading. Keep the selected content even if it has no path.
+    const previous = this.selected;
+    if (from) {
+      const detach = branchUpdate(from);
+      const update = to ? branchUpdate(from, to) : detach;
+      const retained = item => detach(item) === item;
+      for (const state of [this, this.filterSnapshot]) {
+        if (!state) continue;
+        state.selected = update(state.selected);
+        state.items = state.items.filter(retained);
+        for (const [path, page] of state.expanded) {
+          if (!retained({ path })) state.expanded.delete(path);
+          else if (page.items) state.expanded.set(path, { ...page, items: page.items.filter(retained) });
+        }
+      }
+    }
+    const movedSelection = to && from && this.selected !== previous ? this.selected?.path : undefined;
     this.restorePages = { root: this.items.length, children: new Map([...this.expanded].map(([path, page]) => [path, page.items?.length || 0])) };
+    this.restoreScroll = this.element?.scrollTop;
     await this.refresh();
+    if (movedSelection && this.selected?.path === movedSelection) await this.revealSelected();
   }
   isTreeView() { return this.mode === "tree" && !this.query && !this.kind; }
   async setFilter(value, { delay = 0 } = {}) {
@@ -103,6 +130,8 @@ export class KnowledgeTree {
         if (child.status === "fulfilled") this.expanded.set(path, child.value);
         else this.expanded.delete(path);
       });
+      const inaccessible = expandedPaths.filter((path, index) => [403, 404].includes(children[index].reason?.status));
+      syncMountContext(this, expandedPaths, inaccessible);
       redrawTree(this);
       if (this.restoreScroll !== undefined) { this.element.scrollTop = this.restoreScroll; this.restoreScroll = undefined; }
       if (this.restorePages === restorePages) this.restorePages = undefined;
@@ -236,7 +265,8 @@ export class KnowledgeTree {
     return true;
   }
   async chooseFromOverview(item) {
-    const visible = [...this.items, ...[...this.expanded.values()].flatMap((page) => page.items || [])].find((candidate) => candidate.name === item.name);
+    const visible = [...this.items, ...[...this.expanded.values()].flatMap((page) => page.items || [])]
+      .find(candidate => candidate.name === item.name && (!item.path || candidate.path === item.path));
     if (visible) return this.choose(visible);
     else {
       await this.setMode("all");

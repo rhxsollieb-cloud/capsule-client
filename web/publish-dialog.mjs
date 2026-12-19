@@ -2,6 +2,7 @@ import { action, upload } from "./api.mjs";
 import { formField, kindLabels, node } from "./dom.mjs";
 import { withEditLease } from "./edit-lease.mjs";
 import { canCreate, currentIdentity } from "./permissions.mjs";
+import { childPath, destination, mountAt, sharedMountNote } from "./mount-paths.mjs";
 
 const unconfirmed = (error) => !error.status || error.status >= 500 || error.uncertain || error.code === "PUBLISH_PENDING";
 const reason = (error) => `${error.message}${error.eventId ? ` · 事件 ${error.eventId}` : ""}`;
@@ -10,18 +11,6 @@ function savedRecord(record, name, kind) {
   if (record?.name !== name || record.kind !== kind || typeof record.token !== "string" || !record.token)
     throw new Error("发布回执未确认，请先核对知识库中的结果");
   return record;
-}
-
-async function destination(value) {
-  const path = value.trim().normalize("NFC");
-  if (!path.startsWith("/")) throw new Error("请输入已有的目标路径，知识库根目录请填 /");
-  const parent = path.replace(/\/+$/u, "").split("/").map((part) => part.trim()).join("/") || "/";
-  if (parent !== "/") {
-    await action("ls", { path: parent, limit: 1 });
-    const target = await action("stat", { name: parent.split("/").at(-1) });
-    if (target.permissions?.edit === false) throw new Error("所选父位置只读，请选择可编辑的挂载位置");
-  }
-  return parent;
 }
 
 async function mountConfirmed(name, path) {
@@ -61,7 +50,7 @@ export function publishCopyDialog(dialogs, { parentPath, name: suggested, kind, 
   status.setAttribute("role", "status");
   view.fields.append(formField("名称 · 全库唯一", name), formField("类别", category),
     formField("简介", description), formField("挂载到虚拟路径", parent),
-    node("p", "property-note", `来自 Skill 的副本 · ${file.name}`), status);
+    node("p", "property-note", sharedMountNote), node("p", "property-note", `来自 Skill 的副本 · ${file.name}`), status);
   const submit = node("button", "button primary", "发布副本");
   submit.type = "submit";
   view.actions.append(submit);
@@ -156,15 +145,12 @@ export function publishCopyDialog(dialogs, { parentPath, name: suggested, kind, 
       if (!uploaded) await saveOriginal();
       else if ((await action("stat", { name: cap.name })).token !== cap.token)
         throw new Error(`知识库副本 ${cap.name} 的版本已变化，请先核对已保存的原件`);
-      path = mountTarget || `${parentPath === "/" ? "" : parentPath}/${cap.name}`;
+      path = mountTarget || childPath(parentPath, cap.name);
       if (!mountTarget || !await mountConfirmed(cap.name, path)) {
         if (mountTarget) await destination(path.slice(0, path.lastIndexOf("/")) || "/");
         authorize();
         status.textContent = `正在挂载到 ${path}…`;
-        try {
-          const result = await action("mount", { name: cap.name, path });
-          if (result?.name !== cap.name || result.path !== path) throw new Error("挂载回执未确认，请核对原目标");
-        }
+        try { await mountAt(cap.name, path); }
         catch (error) { if (unconfirmed(error)) mountTarget = path; else mountTarget = undefined; throw error; }
       }
       authorize();

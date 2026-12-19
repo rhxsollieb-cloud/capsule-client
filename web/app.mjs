@@ -75,7 +75,7 @@ const dialogs = new Dialogs({
   onCreated: async (cap, path) => {
     notify(`${cap.name} 已创建`);
     if (!path) await tree.setMode("all");
-    else await tree.refresh();
+    else await tree.refreshPositions();
     tree.choose({ ...cap, path });
   },
   onRevert: (event) => panel.watch(event),
@@ -120,17 +120,22 @@ const management = new LibraryManagement({
   onRenamed: async (result) => {
     const { paths, update } = renameProjection(result);
     await Promise.all([tree.renamed(paths, update), workspace.renamed(result.previousName, update)]);
-    notify(`已改名为 ${result.name}，更新了 ${paths.size} 个位置`);
+    notify(`已改名为 ${result.name}，更新了 ${result.movedPositions.length} 个位置`);
   },
   onPending: (event) => panel.watch(event),
+  onMounted: async (item, path, moving) => {
+    if (moving) workspace.unlinked(item, path);
+    await tree.refreshPositions(moving ? item.path : undefined, path);
+    notify(`${moving ? "已移动到" : "已挂载到"} ${path}，同一父节点的所有入口同步生效`);
+  },
   onUnlinked: async (item) => {
     workspace.unlinked(item);
-    if (tree.selected?.path === item.path) tree.selected = { ...tree.selected, path: undefined };
-    await tree.refresh();
-    notify(`已断开 ${item.path}，cap 内容仍保留`);
+    await tree.refreshPositions(item.path);
+    notify(`已断开 ${item.path} 所在的父子关系，内容和下级关系均保留`);
   },
 });
 const tree = new KnowledgeTree(document.getElementById("tree"), {
+  onMountContext: (previous, selected) => workspace.mountContext(previous, selected),
   onSelect: async (item) => {
     if (await workspace.select(item) === false) { tree.selected = workspace.item; tree.render(); }
   },
@@ -148,7 +153,7 @@ transfers.bindOuter(tree.element, {
     ...draft,
     onPublished: (_cap, path) => {
       if (path) notify(`已发布到 ${path}`);
-      void tree.refreshBackground();
+      void tree.refreshPositions();
     },
   }),
   onError,

@@ -238,3 +238,105 @@ test("父列表仍有未加载页时不能误删暂未出现的展开缓存", { 
   assert.deepEqual(state.errors, []);
   assert.deepEqual(state.selections, []);
 });
+
+test("共享父子关系断开后，清除两个入口及搜索快照的下级缓存，保留其他父节点和近名分支", async () => {
+  const selected = { name: "图", path: "/乙/作品/包/图" };
+  const entries = ["/甲/作品/包", "/乙/作品/包", "/丙/精选/包", "/丁/作品/包旧"];
+  function state() {
+    const expanded = new Map();
+    for (const path of entries) {
+      expanded.set(path.slice(0, path.lastIndexOf("/")), page([{ name: path.split("/").at(-1), path }]));
+      expanded.set(path, page([{ name: "图", path: path + "/图" }]));
+    }
+    return { items: [{ name: "图" }], expanded, selected };
+  }
+  const tree = Object.assign(Object.create(KnowledgeTree.prototype), state(), { filterSnapshot: state(), refresh() {} });
+  await tree.refreshPositions(entries[0]);
+  for (const snapshot of [tree, tree.filterSnapshot]) {
+    assert.equal(snapshot.selected.name, "图");
+    assert.equal(snapshot.selected.path, undefined);
+    assert.deepEqual(snapshot.expanded.get("/甲/作品").items, []);
+    assert.deepEqual(snapshot.expanded.get("/乙/作品").items, []);
+    assert.equal(snapshot.expanded.has(entries[0]), false);
+    assert.equal(snapshot.expanded.has(entries[1]), false);
+    assert.equal(snapshot.expanded.has(entries[2]), true);
+    assert.equal(snapshot.expanded.has(entries[3]), true);
+  }
+});
+
+test("移动入口更新被选中的另一入口下级，移动根挂载不影响其他父 cap 的同名子树", async () => {
+  const tree = Object.assign(Object.create(KnowledgeTree.prototype), {
+    selected: { name: "图", path: "/乙/作品/包/图" }, items: [], expanded: new Map(), refresh() {}, revealSelected() {},
+  });
+  await tree.refreshPositions("/甲/作品/包", "/新位置/包");
+  assert.equal(tree.selected.path, "/新位置/包/图");
+  await tree.refreshPositions("/包");
+  assert.equal(tree.selected.path, "/新位置/包/图");
+  await tree.refreshPositions("/新位置");
+  assert.equal(tree.selected.path, undefined);
+});
+
+test("完整共享父级刷新后，折叠入口也不能保留已失效的下级或失效路径", async t => {
+  const left = { name: "甲", path: "/甲" }, right = { name: "乙", path: "/乙" };
+  const parent = { name: "父", path: "/甲/父" };
+  const stale = { name: "子", path: "/乙/父/子" };
+  const state = fixture(t, ({ path }) => path === "/" ? page([left, right]) : path === "/甲" ? page([parent]) : page([]));
+  const { tree } = state;
+  const changes = [];
+  tree.onMountContext = (...args) => changes.push(args);
+  tree.items = [left, right];
+  tree.expanded.set("/甲", page([parent]));
+  tree.expanded.set(parent.path, page([{ name: "子", path: "/甲/父/子" }]));
+  tree.expanded.set("/乙/父", page([stale]));
+  tree.expanded.set(stale.path, page([]));
+  tree.selected = stale;
+  await tree.refreshBackground();
+  assert.deepEqual(state.calls.map(call => call.path), ["/", "/甲", "/甲/父"]);
+  assert.equal(tree.expanded.has(stale.path), false);
+  assert.deepEqual(tree.expanded.get("/乙/父").items, []);
+  assert.equal(tree.selected.path, undefined);
+  assert.equal(tree.selected.name, "子");
+  assert.deepEqual(changes, [[stale, tree.selected]]);
+});
+
+test("重命名结果含新增入口和移除入口时，不把空值当成有效路径", async () => {
+  const { paths, update } = renameProjection({
+    previousName: "父", name: "新父", movedPositions: [
+      { from: "/甲/父", path: "/甲/新父" }, { from: "/乙/父", path: null }, { from: null, path: "/丙/新父" },
+      { from: "/乙/父/子", path: null },
+    ],
+  });
+  const selected = { name: "子", path: "/乙/父/子" };
+  const old = { name: "父", path: "/乙/父" };
+  assert.equal(paths.has(null), false);
+  assert.equal(update(old).path, undefined);
+  assert.equal(update({ name: "父" }).path, undefined);
+  const tree = Object.assign(Object.create(KnowledgeTree.prototype), {
+    selected, items: [], expanded: new Map([["/乙", page([old])], [old.path, page([selected])]]), refresh() {},
+  });
+  await tree.renamed(paths, update);
+  assert.equal(tree.selected.path, undefined);
+  assert.equal(tree.expanded.has(old.path), false);
+  assert.deepEqual(tree.expanded.get("/乙").items, []);
+});
+
+test("外部变更使入口无权读取时清掉旧下级，正文选择仍保留，其他入口独立刷新", async t => {
+  const second = { ...branch, name: "另一个", path: "/另一个" };
+  const state = fixture(t, ({ path }) => {
+    if (path === "/") return page([branch, second]);
+    if (path === branch.path) return Response.json({ error: "无权访问" }, { status: 403 });
+    return page([{ ...child, path: second.path + "/" + child.name }]);
+  });
+  const { tree } = state;
+  tree.onMountContext = () => {};
+  tree.items = [branch, second];
+  tree.expanded.set(branch.path, page([child]));
+  tree.expanded.set(second.path, page([]));
+  tree.selected = child;
+  await tree.refreshBackground();
+  assert.equal(tree.expanded.has(branch.path), false);
+  assert.equal(tree.expanded.get(second.path).items[0].name, child.name);
+  assert.equal(tree.selected.name, child.name);
+  assert.equal(tree.selected.path, undefined);
+  assert.equal(state.errors[0].status, 403);
+});

@@ -7,6 +7,22 @@ import test from "node:test";
 import { readJsonInput, readTextInput } from "../src/commands/input.mjs";
 import { boundedResult, machineError, prepareOutput, printResult } from "../src/commands/output.mjs";
 
+test("共享子树裁剪保留版本与入口提示，输出预算内保留最长前缀", () => {
+  let reads = 0;
+  const items = Array.from({ length: 10000 }, (_, index) => ({
+    get path() { reads++; return "/父/子/" + index; },
+  }));
+  const result = boundedResult({ path: "/父/子", token: "tree", aliases: ["/另一入口/父/子"], items }, 1024);
+  assert.ok(reads < items.length * 3);
+  assert.equal(result.token, "tree");
+  assert.deepEqual(result.aliases, ["/另一入口/父/子"]);
+  assert.equal(result.truncated, true);
+  assert.ok(result.items.length > 0);
+  assert.ok(JSON.stringify(result, null, 2).length <= 1024);
+  assert.ok(JSON.stringify({ ...result, items: items.slice(0, result.items.length + 1) }, null, 2).length > 1024);
+  assert.equal(result.nextOffset, undefined);
+});
+
 test("裁剪保留组织与清除回执，未分页的移动预演不生成续页游标", async () => {
   const receipt = "12345678-1234-1234-1234-123456789012";
   const baseline = "b".repeat(64);

@@ -2,6 +2,7 @@ import { inspectOrganization, organizationReceipt, organizeMounts } from "../ope
 import { readJsonInput, TEXT_INPUT_LIMIT } from "./input.mjs";
 
 const invalid = (message) => Object.assign(new Error(message), { status: 400, code: "BAD_REQUEST" });
+const warning = "每条父子关系影响同一父胶囊的全部入口。移动还可能新增或移除其他路径，请按 index 和 nextOffset 核对完整预演。";
 
 function planInput(input) {
   if (input?.prepared !== true) return input;
@@ -20,7 +21,7 @@ async function preparePlan(api, operations, page) {
   const preview = await organizeMounts(api, { plan, dryRun: true, ...page });
   if (preview.dryRun !== true || preview.baseline !== baseline)
     throw Object.assign(new Error("服务端未返回同基线的位置预演"), { status: 502, code: "INVALID_RESPONSE" });
-  const prepared = { ...preview, prepared: true, plan };
+  const prepared = { ...preview, prepared: true, plan, warning };
   if (Buffer.byteLength(JSON.stringify(prepared, null, 2) + "\n") > TEXT_INPUT_LIMIT)
     throw Object.assign(new Error("预演文件超过1MiB，请减小--limit或拆分操作后重试"), { status: 413, code: "PLAN_TOO_LARGE" });
   return prepared;
@@ -31,5 +32,7 @@ export async function organizationCommand(api, { values }, context) {
   if (values.inspect) return inspectOrganization(api, page);
   if (values.receipt) return organizationReceipt(api, values.receipt, page);
   if (values.prepare !== undefined) return preparePlan(api, await readJsonInput(values.prepare, context), page);
-  return organizeMounts(api, { plan: planInput(await readJsonInput(values.plan, context)), dryRun: Boolean(values["dry-run"]), ...page });
+  const dryRun = Boolean(values["dry-run"]);
+  const result = await organizeMounts(api, { plan: planInput(await readJsonInput(values.plan, context)), dryRun, ...page });
+  return dryRun ? { ...result, warning } : result;
 }

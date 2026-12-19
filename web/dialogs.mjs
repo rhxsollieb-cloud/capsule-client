@@ -1,7 +1,8 @@
 import { action, upload } from "./api.mjs";
 import { button, directoryKinds, fileKind, formField, kindLabels, node, replace, shortCommit } from "./dom.mjs";
 import { capsuleEntry } from "./markdown-paths.mjs";
-import { canCreate, canEdit } from "./permissions.mjs";
+import { canCreate, canEdit, currentIdentity } from "./permissions.mjs";
+import { childPath, destination, mountAt, sharedMountNote } from "./mount-paths.mjs";
 import { editLease, leaseMessage, withEditLease } from "./edit-lease.mjs";
 import { copyDialog } from "./copy-dialog.mjs";
 import { publishCopyDialog } from "./publish-dialog.mjs";
@@ -97,6 +98,7 @@ export class Dialogs {
   }
   create(parent = "/") {
     if (!canCreate()) { this.onError(new Error("当前身份没有创建权限")); return; }
+    const owner = currentIdentity()?.principal?.id;
     const view = this.form("新建 cap");
     const name = node("input", "property-input");
     name.required = true;
@@ -128,7 +130,8 @@ export class Dialogs {
       if (file && !name.value) { name.value = file.name; kind.value = fileKind(file.name); }
       update();
     });
-    view.fields.append(formField("名称 · 全库唯一", name), formField("类别", kind), formField("简介", description), formField("挂载到虚拟路径", path), entryField, fileField);
+    view.fields.append(formField("名称 · 全库唯一", name), formField("类别", kind), formField("简介", description), formField("挂载到虚拟路径", path),
+      node("p", "property-note", sharedMountNote), entryField, fileField);
     const submit = node("button", "button primary", "创建");
     submit.type = "submit";
     view.actions.append(submit);
@@ -139,14 +142,20 @@ export class Dialogs {
       view.error.textContent = "";
       let cap;
       try {
-        const file = directoryKinds.has(kind.value) ? undefined : original.files[0];
-        cap = await action("create", { name: name.value.trim(), kind: kind.value, description: description.value });
+        const input = { name: name.value.trim(), kind: kind.value, description: description.value };
+        const file = directoryKinds.has(input.kind) ? undefined : original.files[0];
+        const target = await destination(path.value || "/");
+        if (!view.form.isConnected || !this.element.open) return;
+        if (!canCreate() || owner !== currentIdentity()?.principal?.id) throw new Error("身份或权限已变化，请重新打开新建窗口。");
+        cap = await action("create", input);
         if (file) {
+          if (owner !== currentIdentity()?.principal?.id) throw new Error("登录身份已变化");
           submit.textContent = "上传原件…";
-          cap = await upload(cap.name, kind.value === "markdown" ? "README.md" : undefined, file, cap.token);
+          cap = await upload(cap.name, input.kind === "markdown" ? "README.md" : undefined, file, cap.token);
         }
-        const mountedPath = `${path.value.trim().replace(/\/+$/u, "")}/${cap.name}`;
-        await action("mount", { name: cap.name, path: mountedPath });
+        if (owner !== currentIdentity()?.principal?.id) throw new Error("登录身份已变化");
+        const mountedPath = childPath(target, cap.name);
+        await mountAt(cap.name, mountedPath);
         this.element.close();
         this.onCreated(cap, mountedPath);
       } catch (error) {

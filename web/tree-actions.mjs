@@ -18,7 +18,9 @@ export class TreeActions {
       { label: "复制为新 cap…", disabled: !canCreate(), action: () => this.onManage("copy", item) },
       ...downloadItems(item, undefined, () => this.onManage("merge-download", item)),
       { separator: true },
-      { label: "断开当前挂载…", disabled: !item.path || !canEdit(item), action: () => this.onManage("unlink", item) },
+      { label: "新增挂载…", disabled: !canEdit(item), action: () => this.onManage("mount", item) },
+      { label: "移动挂载…", disabled: !item.path || !canEdit(item), action: () => this.onManage("move", item) },
+      { label: "断开挂载…", disabled: !item.path || !canEdit(item), action: () => this.onManage("unlink", item) },
       { separator: true },
       { label: "清除整个 cap…", danger: true, disabled: !canManage() || !canEdit(item), action: () => this.onManage("delete", item) },
     ];

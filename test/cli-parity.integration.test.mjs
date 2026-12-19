@@ -94,3 +94,64 @@ test("批量位置预演文件可直接提交，基线变化时保留已审阅�
   assert.deepEqual((await cli("entries", b.name, "--directory=")).items.map(({ path, kind }) => ({ path, kind })),
     [{ path: "README.md", kind: "file" }]);
 });
+
+test("共享父子关系从预演到正式组织、断开、重新挂载、改名与移动", { skip: missingServer, timeout: 60000 }, async (t) => {
+  const { directory, cli } = await serverFixture(t);
+  const child = await cli("create", "讲义.md", "--kind", "markdown");
+  for (const name of ["主题.md", "旧.md", "新.md", "课程.md"]) {
+    await cli("create", name, "--kind", "markdown");
+    if (name !== "课程.md") await cli("mount", name, "/" + name);
+  }
+  const alias = (path) => "/主题.md" + path;
+  const source = "/旧.md/课程.md", destination = "/新.md/课程.md";
+  const paths = async () => (await cli("where", child.name)).items.map((row) => row.path).sort();
+  const check = async (root) => assert.deepEqual(await paths(), [root, alias(root)].map((path) => path + "/" + child.name).sort());
+  for (const parent of ["旧.md", "新.md"]) await cli("mount", parent, alias("/" + parent));
+  const mount = await cli("mount", "课程.md", source, "--dry-run");
+  assert.deepEqual(mount.targetAliases, [alias(source)]);
+  assert.equal((await cli("where", "课程.md")).total, 0);
+  await cli("mount", "课程.md", source);
+  await cli("mount", child.name, source + "/" + child.name);
+  await check(source);
+  assert.equal((await cli("ls", alias(source))).items[0].path, alias(source) + "/" + child.name);
+
+  const preview = await cli("move", source, destination, "--dry-run", "--fields", "path");
+  assert.deepEqual(preview.aliases, [alias(source)]);
+  assert.deepEqual(preview.targetAliases, [alias(destination)]);
+  const operations = join(directory, "move.json"), plan = join(directory, "scope.json");
+  await writeFile(operations, JSON.stringify([{ operation: "move", path: source, to: destination }]));
+  await cli("organize", "--prepare", operations, "--fields", "path", "--out", plan);
+  const prepared = JSON.parse(await readFile(plan, "utf8"));
+  assert.match(prepared.warning, /全部入口/);
+  assert.deepEqual(prepared.counts, { operations: 1, move: 2, unmount: 2, mount: 2, affected: 6 });
+  assert.ok(prepared.items.some((item) => item.operation === "unmount" && item.from === alias(source)));
+  assert.ok(prepared.items.some((item) => item.operation === "mount" && item.path === alias(destination)));
+  await check(source);
+  const organized = await cli("organize", "--plan", plan);
+  assert.deepEqual((await cli("organize", "--receipt", organized.receipt)).items, prepared.items);
+  await check(destination);
+
+  const drop = await cli("unmount", destination, "--dry-run");
+  assert.deepEqual(drop.aliases, [alias(destination)]);
+  assert.equal(drop.items.length, 2);
+  await cli("unmount", destination, "--token", drop.token);
+  assert.deepEqual(await paths(), []);
+  await cli("mount", "课程.md", destination);
+  await check(destination);
+
+  const rename = join(directory, "rename.json"), target = "/旧.md/实训.md";
+  await cli("rename", destination, "实训.md", "--into", "/旧.md", "--dry-run", "--out", rename);
+  const renamed = await cli("rename", "--plan", rename);
+  assert.ok(renamed.movedPositions.some((row) => row.from === alias(destination) && row.path === null));
+  assert.ok(renamed.movedPositions.some((row) => row.from === null && row.path === alias(target)));
+  await check(target);
+  const move = await cli("move", target, "--into", "/新.md", "--dry-run");
+  await cli("move", target, move.to, "--token", move.token);
+  await check(move.to);
+  const stale = await cli("unmount", move.to, "--dry-run");
+  await cli("mount", "新.md", "/旧.md/新.md");
+  await assert.rejects(cli("unmount", move.to, "--token", stale.token, "--json-errors"),
+    (error) => JSON.parse(error.stdout).error.code === "VERSION_CONFLICT");
+  assert.equal((await paths()).length, 4);
+  assert.equal((await cli("stat", child.name)).commit, child.commit);
+});

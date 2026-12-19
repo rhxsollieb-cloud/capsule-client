@@ -23,6 +23,47 @@ function removedPaths(previous, next) {
   return previous.items.filter((item) => item.path && !present.has(item.path)).map((item) => item.path);
 }
 
+// Only the knowledge tree uses global cap names. A complete list at one
+// entry also establishes which children still exist at a collapsed alias.
+export function syncMountContext(tree, refreshed, inaccessible = []) {
+  if (!tree.onMountContext || !tree.isTreeView()) return false;
+  const parents = new Map(), pages = new Set(refreshed);
+  function record(name, page) {
+    if (!page?.items || page.nextOffset != null || page.total > page.items.length) return;
+    parents.set(name, new Map(page.items.map(item => [item.name, item])));
+  }
+  record("", tree);
+  for (const path of refreshed) record(path.split("/").at(-1), tree.expanded.get(path));
+  const missing = path => {
+    if (inaccessible.some(root => root === path || path.startsWith(root + "/"))) return true;
+    const names = path.split("/");
+    for (let i = 1; i < names.length; i++) {
+      const siblings = parents.get(names[i - 1]);
+      if (siblings && !siblings.has(names[i])) return true;
+    }
+    return false;
+  };
+  let changed = false;
+  for (const [path, page] of tree.expanded) {
+    if (missing(path)) {
+      tree.expanded.delete(path);
+      changed = true;
+    } else if (!pages.has(path) && page.items?.some(item => item.path && missing(item.path))) {
+      tree.expanded.set(path, { ...page, items: page.items.filter(item => !item.path || !missing(item.path)) });
+      changed = true;
+    }
+  }
+  const selected = tree.selected;
+  if (!selected?.path) return changed;
+  const parent = selected.path.split("/").at(-2);
+  const row = parents.get(parent)?.get(selected.name);
+  if (missing(selected.path)) tree.selected = { ...selected, path: undefined };
+  else if (row && row.hasChildren !== selected.hasChildren) tree.selected = { ...selected, hasChildren: row.hasChildren };
+  if (selected === tree.selected) return changed;
+  tree.onMountContext(selected, tree.selected);
+  return true;
+}
+
 export function redrawTree(tree) {
   const scroll = tree.element.scrollTop;
   const active = globalThis.document?.activeElement;
@@ -76,6 +117,9 @@ export async function refreshTreeBackground(tree, { render = true } = {}) {
       if (projection(tree.expanded.get(path)) !== projection(result.value)) changed = true;
       tree.expanded.set(path, result.value);
     }
+    const refreshed = branches.paths.filter((path, i) => results[i + 1].status === "fulfilled" && !absent(path));
+    const inaccessible = branches.paths.filter((path, i) => [403, 404].includes(results[i + 1].reason?.status));
+    if (syncMountContext(tree, refreshed, inaccessible)) changed = true;
     if (changed) {
       if (render) redrawTree(tree);
       tree.onEmpty?.(root.total === 0);

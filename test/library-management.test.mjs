@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LibraryManagement } from "../web/library-management.mjs";
+import { setIdentity } from "../web/permissions.mjs";
 import { leaseReply } from "./leaseFixture.mjs";
 
 const settled = () => new Promise((resolve) => setImmediate(resolve));
@@ -152,15 +153,19 @@ test("清除严格确认完整名称，提交后输入变化也不能重复发�
   assert.deepEqual(pending, [result]);
 });
 
-test("断链仅提交显示时的位置与子树token，不触碰草稿", async (t) => {
+test("断开共享关系可保留下级，显示其他入口，只提交当前路径与预览 token，不触碰草稿", async (t) => {
   const drafts = new Map([["资料包\0README.md", { body: "未保存正文", dirty: true }]]);
   const item = { name: "资料包", path: "/主题/资料包" };
   const { manager, views, calls, pending, unlinked } = fixture(t, (input) => input.action === "position"
-    ? { token: "position-version", items: [item] } : { path: item.path, removed: true },
+    ? { path: item.path, token: "position-version", aliases: ["/其他/主题/资料包"], items: [item, { name: "下级", path: item.path + "/下级" }] }
+    : input.action === "stat" ? { name: input.name, permissions: { edit: true } } : { path: item.path, removed: true },
   { draftState: () => { throw new Error("断链不应检查或清理实体草稿"); } });
   await manager.open("unlink", item);
-  await views[0].form.dispatch("submit");
-  assert.deepEqual(calls, [{ action: "position", path: item.path }, { action: "unmount", path: item.path, token: "position-version" }]);
+  assert.ok(find(views[0].fields, el => el.textContent === "/其他/主题/资料包"));
+  assert.ok(find(views[0].fields, el => el.textContent?.includes("所有下级仍挂在此 cap 下")));
+  await Promise.all([views[0].form.dispatch("submit"), views[0].form.dispatch("submit")]);
+  assert.deepEqual(calls, [{ action: "position", path: item.path }, { action: "stat", name: "主题" },
+    { action: "unmount", path: item.path, token: "position-version" }]);
   assert.deepEqual(unlinked, [item]);
   assert.equal(pending.length, 0);
   assert.equal(drafts.get("资料包\0README.md").body, "未保存正文");
@@ -209,4 +214,122 @@ test("未知清除结果保留事件回执且不重新启用提交", async (t) =
   assert.equal(submitButton(view).disabled, true);
   assert.equal(calls.length, 2);
   assert.deepEqual(pending, [{ id: "uncertain-delete", name: "资料包", type: "delete", status: "pending" }]);
+});
+
+const mounted = { name: "图片", path: "/甲/作品/图片" };
+const position = {
+  path: mounted.path, token: "current-edge", aliases: ["/乙/作品/图片"],
+  items: [mounted, { name: "说明", path: mounted.path + "/说明" }],
+};
+const target = "/丙/图库";
+function mountPreview(input) {
+  if (input.action === "ls") return { items: [] };
+  if (input.action === "stat") return { name: input.name, permissions: { edit: true } };
+  if (input.action === "where") return {
+    items: [target, "/丁/图库"].map(path => ({ path, name: "图库" })), total: 2, nextOffset: null,
+  };
+  if (input.action === "position") return position;
+  assert.fail("意外的操作 " + input.action);
+}
+
+async function fillParent(view, path) {
+  confirmation(view).value = path;
+  await confirmation(view).dispatch("input");
+  await view.form.dispatch("submit");
+}
+
+for (const moving of [false, true]) {
+  test((moving ? "移动" : "新增") + "挂载先核对同父全部可见入口，不重复写入，不要求新建权限", async t => {
+    setIdentity({ principal: { id: "owner" }, permissions: { create: false } });
+    t.after(() => setIdentity(undefined));
+    const saved = [], op = moving ? "move" : "mount";
+    const item = moving ? mounted : { name: mounted.name };
+    const { manager, views, calls } = fixture(t, input => {
+      if (input.action !== op) return mountPreview(input);
+      return moving ? { path: input.to, moved: 2 } : { name: input.name, path: input.path };
+    }, { onMounted: (...args) => saved.push(args) });
+    await manager.open(op, item);
+    const view = views[0];
+    await fillParent(view, target);
+    for (const path of ["/丙/图库/图片", "/丁/图库/图片", ...(moving ? [mounted.path, ...position.aliases] : [])])
+      assert.ok(find(view.fields, el => el.textContent === path));
+    assert.equal(calls.filter(input => input.action === op).length, 0);
+    assert.match(submitButton(view).textContent, /确认/);
+    await Promise.all([view.form.dispatch("submit"), view.form.dispatch("submit")]);
+    assert.deepEqual(calls.filter(input => input.action === op), [moving
+      ? { action: "move", path: mounted.path, to: target + "/图片", token: position.token }
+      : { action: "mount", name: mounted.name, path: target + "/图片" }]);
+    assert.deepEqual(saved, [[item, target + "/图片", moving]]);
+  });
+}
+
+test("移动不允许同父别名、子树环或换号后沿用预览，改输入必须重读位置", async t => {
+  setIdentity({ principal: { id: "owner" } });
+  t.after(() => setIdentity(undefined));
+  const { manager, views, calls } = fixture(t, mountPreview);
+  await manager.open("move", mounted);
+  const view = views[0];
+  await fillParent(view, "/乙/作品");
+  assert.match(view.error.textContent, /同一父节点/);
+  await fillParent(view, "/其他/说明");
+  assert.match(view.error.textContent, /下级/);
+  await fillParent(view, target);
+  assert.match(submitButton(view).textContent, /确认/);
+  await fillParent(view, "/");
+  assert.ok(find(view.fields, el => el.textContent === "/图片"));
+  assert.equal(find(view.fields, el => el.textContent === "/丁/图库/图片"), undefined);
+  setIdentity({ principal: { id: "someone-else" } });
+  await view.form.dispatch("submit");
+  assert.match(view.error.textContent, /身份或权限/);
+  assert.equal(calls.some(input => input.action === "move"), false);
+});
+
+test("源父只读和回执路径不一致时，不能确认断开挂载", async t => {
+  let readOnly = true;
+  const { manager, views, calls } = fixture(t, input => input.action === "stat" ? { permissions: { edit: !readOnly } }
+    : { ...position, path: readOnly ? mounted.path : "/其他/图片" });
+  await manager.open("unlink", mounted);
+  assert.match(views[0].error.textContent, /父位置只读/);
+  assert.equal(submitButton(views[0]), undefined);
+  readOnly = false;
+  await manager.open("unlink", mounted);
+  assert.match(views[1].error.textContent, /当前位置已变化/);
+  assert.equal(submitButton(views[1]), undefined);
+  assert.equal(calls.some(input => input.action === "unmount"), false);
+});
+
+test("移动版本冲突后重新预览，未知回执不能重放", async t => {
+  let writes = 0;
+  const { manager, views, calls } = fixture(t, input => input.action === "move"
+    ? Response.json({ error: "位置已变化" }, { status: ++writes === 1 ? 409 : 502 }) : mountPreview(input));
+  await manager.open("move", mounted);
+  const view = views[0];
+  await fillParent(view, "/");
+  await view.form.dispatch("submit");
+  assert.match(submitButton(view).textContent, /预览/);
+  await view.form.dispatch("submit");
+  assert.equal(writes, 1);
+  await view.form.dispatch("submit");
+  assert.equal(submitButton(view).disabled, true);
+  await view.form.dispatch("submit");
+  assert.equal(writes, 2);
+  assert.equal(calls.filter(input => input.action === "position").length, 2);
+});
+
+test("新增挂载拒绝空路径段和只读父，根目录无需额外创建权限", async t => {
+  const { manager, views, calls } = fixture(t, input => input.action === "stat"
+    ? { name: input.name, permissions: { edit: input.name !== "只读" } } : mountPreview(input));
+  await manager.open("mount", { name: "来源" });
+  const view = views[0];
+  for (const path of ["//", "/甲//乙", "/甲/../乙"]) {
+    await fillParent(view, path);
+    assert.match(view.error.textContent, /目标路径/);
+  }
+  assert.equal(calls.length, 0);
+  await fillParent(view, "/只读");
+  assert.match(view.error.textContent, /父位置只读/);
+  await fillParent(view, "/");
+  assert.equal(view.error.textContent, "");
+  assert.equal(submitButton(view).textContent, "确认新增挂载");
+  assert.deepEqual(calls.map(input => input.action), ["ls", "stat", "stat"]);
 });

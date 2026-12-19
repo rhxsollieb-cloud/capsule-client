@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { capsuleName } from "../system/paths.mjs";
 
 export function virtualPath(value, { root = true } = {}) {
@@ -6,6 +7,12 @@ export function virtualPath(value, { root = true } = {}) {
   if (value === "/") return value;
   try { return "/" + value.slice(1).split("/").map(capsuleName).join("/"); }
   catch (error) { throw Object.assign(error, { status: 400, code: "BAD_REQUEST" }); }
+}
+
+// Every path through the same direct parent addresses the same mount.
+export function sameMount(left, right) {
+  return posix.basename(left) === posix.basename(right) &&
+    posix.basename(posix.dirname(left)) === posix.basename(posix.dirname(right));
 }
 
 function token(value) {

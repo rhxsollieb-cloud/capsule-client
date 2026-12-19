@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 
 const receiptKeys = ["id", "name", "incarnation", "targetName", "previousName", "entry", "path", "to", "commit", "token", "mountsToken", "eventId", "operationId",
   "receipt", "baseline", "counts", "failedEntry", "exitCode", "releaseError", "dryRun", "prepared", "affected", "matches", "canApply", "blockedBy",
-  "status", "code", "error", "lines", "total", "nextOffset", "scanned",
+  "status", "code", "error", "lines", "total", "nextOffset", "scanned", "warning", "alreadyMounted",
   "returned", "truncated", "budgetLimited", "revision", "previewId", "restoreId", "backupId", "checksum", "confirmationName", "expiresAt", "isolated"];
 const guideKeys = ["guideVersion", "scope", "topic", "title", "source", "next"];
 const preservedKeys = (value) => value.guideVersion === undefined ? receiptKeys : [...receiptKeys, ...guideKeys];
@@ -17,7 +17,7 @@ function project(value, fields) {
   const plan = value.prepared === true ? ["plan"] : [];
   if (value.prepared === true && value.plan?.operation === "rename") plan.push("affectedPositions", "blockedReasons");
   if (typeof value.previousName === "string" && Array.isArray(value.movedPositions)) plan.push("movedPositions");
-  const selected = select(value, [...new Set([...preservedKeys(value), ...plan, ...fields])]);
+  const selected = select(value, [...new Set([...preservedKeys(value), ...plan, "aliases", "targetAliases", ...fields])]);
   const rowKeys = [...new Set(["id", "name", "path", "from", "operation", "index", ...(value.counts?.completed === undefined ? [] : ["commit", "eventId"]), ...fields])];
   if (Array.isArray(value.items)) selected.items = value.items.map((item) => item && typeof item === "object" ? select(item, rowKeys) : item);
   return selected;
@@ -78,14 +78,19 @@ export function boundedResult(value, maxChars = 12000, { offset = 0 } = {}) {
   if (text.length <= maxChars) return value;
   const pageable = value && Object.hasOwn(value, "nextOffset");
   if (value && typeof value === "object" && Array.isArray(value.items) && value.items.length) {
-    const result = { ...value, items: [...value.items], truncated: true, budgetLimited: true };
-    while (result.items.length > 1 && encoded(result).length > maxChars) result.items.pop();
-    if (result.items.length < value.items.length) {
-      // Search offsets count scanned candidate caps, not emitted records.
-      if (value.scanned) return fitSummary({ ...summary(value, text.length), nextOffset: value.scanned.from, retryOffset: value.scanned.from }, maxChars);
-      if (pageable) result.nextOffset = (value.offset ?? offset) + result.items.length;
+    // Search offsets count scanned candidates. Partial hits cannot advance that cursor.
+    if (value.scanned) return fitSummary({ ...summary(value, text.length), nextOffset: value.scanned.from, retryOffset: value.scanned.from }, maxChars);
+    // A shared subtree can contain many thousands of paths. Find a fitting prefix
+    // without repeatedly serializing the whole tree for every discarded row.
+    let low = 1, high = Math.min(value.items.length - 1, maxChars), best;
+    while (low <= high) {
+      const size = Math.floor((low + high) / 2);
+      const result = { ...value, items: value.items.slice(0, size), truncated: true, budgetLimited: true };
+      if (pageable) result.nextOffset = (value.offset ?? offset) + size;
+      if (encoded(result).length > maxChars) high = size - 1;
+      else { best = result; low = size + 1; }
     }
-    if (encoded(result).length <= maxChars) return result;
+    if (best) return best;
   }
   if (typeof value?.body === "string" && value.lines) {
     const lines = value.body.split("\n");
