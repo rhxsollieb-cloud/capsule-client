@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import fs, { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { withCacheLock } from "../src/cache/lock.mjs";
@@ -135,4 +135,47 @@ test("释放前核对身份，保留被替换的锁", async (t) => {
     /身份已变化/u,
   );
   assert.equal(await readFile(file, "utf8"), replacement);
+});
+
+test("竞争者在读取锁时遇到 Windows 删除中的句柄，重新独占后只执行一次操作", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "capsule-pending-lock-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "cache.lock");
+  const previous = JSON.stringify({ pid: process.pid, token: "owner-before-release" });
+  await writeFile(file, previous);
+  const original = fs.open;
+  let reads = 0, calls = 0;
+  t.mock.method(fs, "open", async (path, ...args) => {
+    if (path === file && ++reads === 1) {
+      await rm(file);
+      throw Object.assign(new Error("delete pending"), { code: "EPERM" });
+    }
+    return original(path, ...args);
+  });
+  await withCacheLock(file, async () => {
+    calls++;
+    assert.notEqual(await readFile(file, "utf8"), previous);
+  }, { pollMs: 1 });
+  assert.equal(calls, 1);
+  assert.equal(reads, 2);
+  assert.deepEqual(await readdir(directory), []);
+});
+
+test("锁文件持续无权读取时保留原错误、原文件和持锁者，禁止执行操作", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "capsule-denied-lock-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, "cache.lock");
+  const previous = JSON.stringify({ pid: process.pid, token: "other" });
+  await writeFile(file, previous);
+  const original = fs.open;
+  const denied = Object.assign(new Error("access denied"), { code: "EPERM" });
+  let reads = 0;
+  t.mock.method(fs, "open", async (path, ...args) => {
+    if (path === file) { reads++; throw denied; }
+    return original(path, ...args);
+  });
+  await assert.rejects(withCacheLock(file, () => assert.fail("不可执行"), { pollMs: 1 }), error => error === denied);
+  assert.equal(reads, 5);
+  assert.equal(await readFile(file, "utf8"), previous);
+  assert.deepEqual(await readdir(directory), ["cache.lock"]);
 });

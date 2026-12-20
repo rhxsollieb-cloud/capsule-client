@@ -1,4 +1,4 @@
-import { link, lstat, mkdir, open, rm, unlink } from "node:fs/promises";
+import fs, { link, lstat, mkdir, rm, unlink } from "node:fs/promises";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
@@ -10,7 +10,7 @@ async function ownerAt(file) {
   const info = await lstat(file);
   if (!info.isFile() || info.isSymbolicLink() || info.size > 4096)
     throw lockError(`缓存锁结构无效，请核对同步任务后处理：${file}`, "CACHE_LOCK_INVALID");
-  const handle = await open(file, "r");
+  const handle = await fs.open(file, "r");
   try {
     const bytes = Buffer.alloc(4097);
     const { bytesRead } = await handle.read(bytes);
@@ -49,13 +49,13 @@ export async function withCacheLock(file, operation, { timeoutMs = 30000, pollMs
   await mkdir(dirname(file), { recursive: true });
   const identity = { pid: process.pid, token: randomUUID() };
   const claim = file + "." + identity.token + ".claim";
-  const handle = await open(claim, "wx");
+  const handle = await fs.open(claim, "wx");
   let info, acquired = false, result, primaryError;
   try {
     try { await handle.writeFile(JSON.stringify(identity)); await handle.sync(); info = await handle.stat(); }
     finally { await handle.close(); }
     const deadline = performance.now() + timeoutMs;
-    let attempted = false;
+    let attempted = false, blockedReads = 0;
     while (!acquired) {
       signal?.throwIfAborted();
       if (attempted && performance.now() >= deadline)
@@ -66,8 +66,17 @@ export async function withCacheLock(file, operation, { timeoutMs = 30000, pollMs
         if (error.code !== "EEXIST") throw error;
         let owner;
         try { owner = await ownerAt(file); }
-        catch (failure) { if (failure.code === "ENOENT") continue; throw failure; }
-        alive(owner, file);
+        catch (failure) {
+          if (failure.code === "ENOENT") continue;
+          // On Windows the owner can unlink between lstat and open, leaving a
+          // delete-pending handle. Only retry acquisition, never the operation.
+          if (!["EPERM", "EACCES", "EBUSY"].includes(failure.code) ||
+              ++blockedReads > 4 || performance.now() >= deadline) throw failure;
+        }
+        if (owner) {
+          blockedReads = 0;
+          alive(owner, file);
+        }
         const remaining = deadline - performance.now();
         if (remaining <= 0) throw lockError(`这个胶囊正在同步或读取缓存，等待超时，请稍后查询重试：${file}`, "CACHE_BUSY");
         await delay(Math.min(pollMs, remaining), undefined, { signal });
