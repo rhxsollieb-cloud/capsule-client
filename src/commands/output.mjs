@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 
 const receiptKeys = ["id", "name", "incarnation", "targetName", "previousName", "entry", "path", "to", "commit", "token", "mountsToken", "eventId", "operationId",
   "receipt", "baseline", "counts", "failedEntry", "exitCode", "releaseError", "dryRun", "prepared", "affected", "matches", "canApply", "blockedBy",
-  "status", "code", "error", "lines", "total", "nextOffset", "scanned", "warning", "alreadyMounted",
+  "status", "code", "error", "cacheWarnings", "warning", "alreadyMounted", "lines", "total", "nextOffset", "scanned",
   "returned", "truncated", "budgetLimited", "revision", "previewId", "restoreId", "backupId", "checksum", "confirmationName", "expiresAt", "isolated"];
 const guideKeys = ["guideVersion", "scope", "topic", "title", "source", "next"];
 const preservedKeys = (value) => value.guideVersion === undefined ? receiptKeys : [...receiptKeys, ...guideKeys];
@@ -39,7 +39,7 @@ function summary(value, characters) {
 function fitSummary(value, maxChars) {
   const omitted = [];
   value.omittedFields = omitted;
-  for (const key of ["path", "to", "entry", "targetName", "previousName", "name", "totalCharacters", "returned", "scanned", "result", "counts"]) {
+  for (const key of ["cacheWarnings", "path", "to", "entry", "targetName", "previousName", "name", "totalCharacters", "returned", "scanned", "result", "counts"]) {
     if (encoded(value).length <= maxChars) break;
     if (Object.hasOwn(value, key)) { delete value[key]; omitted.push(key); }
   }

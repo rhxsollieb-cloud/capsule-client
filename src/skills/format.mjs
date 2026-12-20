@@ -25,7 +25,10 @@ export function parseSkill(text) {
     throw new Error("skill name需为1–64个小写字母、数字或单个连字符分隔的名称");
   if (!description || description.length > 1024 || /[<>]/.test(description) || description.startsWith("[TODO:"))
     throw new Error("skill description需为1–1024字符的实际说明，不能包含<>或TODO占位内容");
-  return { name, description, ...(metadata.metadata?.["capsule-media"] === "lazy-v1" ? { lazyMedia: true } : {}) };
+  const media = metadata.metadata?.["capsule-media"];
+  if (media !== undefined && media !== "lazy-v1")
+    throw Object.assign(new Error("Skill 的云媒体声明不受支持，请核对 SKILL.md"), { code: "MEDIA_SYNC_REQUIRED", status: 409 });
+  return { name, description, ...(media === "lazy-v1" ? { lazyMedia: true } : {}) };
 }
 
 export async function loadSkill(root) {

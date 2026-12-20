@@ -21,7 +21,19 @@ export function createSkillReader(env = process.env) {
       throw new Error("内部库身份必须与宿主 scope 一起提供");
     }
     expectedToken = expectedContentToken(expectedToken);
-    const config = await renewProjectLogin(configuredConnection(env), env);
+    const mode = env.CAPSULE_SKILL_MODE ?? "remote";
+    if (!["local", "remote"].includes(mode) || (env.CAPSULE_LOCAL_WORKSPACE !== undefined && mode !== "local"))
+      throw new Error("Skill 运行模式不匹配");
+    const development = mode === "local" ? await (await import("./development.mjs")).openDevelopment(env) : undefined;
+    try {
+      const config = development?.config ?? await renewProjectLogin(configuredConnection(env), env);
+      return await readWithConfig(config, name, entry, { scope, incarnation, expectedToken, signal });
+    } finally {
+      await development?.close();
+    }
+  };
+
+  async function readWithConfig(config, name, entry, { scope, incarnation, expectedToken, signal }) {
     const outer = new ApiClient(config);
     const api = scope === undefined ? outer : await scopedApi(outer, scope, incarnation);
     const read = async () => {
@@ -35,7 +47,7 @@ export function createSkillReader(env = process.env) {
     // An independent abort signal must not interrupt another caller's read.
     if (signal) return read();
     const key = createHash("sha256").update(JSON.stringify([
-      config.home, config.serverUrl, config.token, api.scope, name, entry, expectedToken,
+      config.home, config.serverUrl, config.development?.url, config.token, api.scope, name, entry, expectedToken,
     ])).digest("hex");
     const running = pending.get(key);
     if (running) {
@@ -50,7 +62,7 @@ export function createSkillReader(env = process.env) {
     } finally {
       pending.delete(key);
     }
-  };
+  }
 }
 
 export const readSkillContent = createSkillReader();

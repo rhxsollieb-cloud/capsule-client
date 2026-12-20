@@ -1,6 +1,7 @@
 import { commandDefinition, optionDefinitions } from "./catalog.mjs";
 import { validateValues } from "./validation.mjs";
-import { capsuleName } from "../system/paths.mjs";
+import { internalHelp } from "./catalog/internal.mjs";
+import { splitScope } from "./scope.mjs";
 
 function parseHelp(rest) {
   const json = rest.includes("--json");
@@ -36,27 +37,20 @@ function presentation(values) {
   return output;
 }
 
-export function parseArguments(argv) {
-  // Only consume a leading selector. A later --scope belongs to lease-acquire
-  // or, after the run separator, to the Skill itself.
-  const index = argv[0] === "--remote" ? 1 : 0;
-  const flag = argv[index];
-  // Bundled reference material remains discoverable with the remote prefix.
-  if (index && ["guide", "help", "--help", "-h"].includes(flag)) return commandArguments(argv.slice(index));
-  if (flag !== "--scope" && !flag?.startsWith("--scope=")) return commandArguments(argv);
-  const name = flag === "--scope" ? argv[index + 1] : flag.slice("--scope=".length);
-  if (!name || flag === "--scope" && name.startsWith("--")) throw new Error("--scope 需要宿主 Skill 名称");
-  const scope = capsuleName(name);
-  const remaining = argv.slice(index + (flag === "--scope" ? 2 : 1));
-  if (!remaining.length) throw new Error("--scope 需要内部库命令，请使用 capsule help extensions 查看说明");
-  return { ...commandArguments(remaining), scope };
-}
-
-function commandArguments(argv) {
+export function parseArguments(argv, { scoped = false } = {}) {
+  // Direct programmatic callers may pass the same leading selector as the CLI.
+  // The CLI itself resolves the prefix before deciding whether a Skill extension applies.
+  if (!scoped && (["--remote", "--local", "--scope"].includes(argv[0]) || argv[0]?.startsWith("--scope="))) {
+    const request = splitScope(argv, {});
+    if (request.scope && !request.argv.length) throw new Error("--scope 需要内部库命令，请使用 capsule help extensions 查看说明");
+    return { ...parseArguments(request.argv, { scoped: Boolean(request.scope) }),
+      ...(request.scope ? { scope: request.scope } : {}), mode: request.mode };
+  }
   const [command = "help", ...rest] = argv;
   if (["help", "--help", "-h"].includes(command)) return parseHelp(rest);
-  const definition = commandDefinition(command);
-  const definitions = optionDefinitions(command);
+  const internal = scoped && internalHelp.commands.find(item => item.name === command);
+  const definition = internal || commandDefinition(command);
+  const definitions = internal ? internal.options : optionDefinitions(command);
   const positional = [];
   const values = {};
   const runtimeArgs = [];
@@ -95,6 +89,8 @@ function commandArguments(argv) {
   if (positional.length < min || positional.length > max)
     throw new Error(`命令 ${command} 需要 ${min === max ? min : `${min}–${max}`} 个位置参数`);
   const output = presentation(values);
-  validateValues(command, values, positional);
+  if (internal) return { command: "scope-extension", extension: [command], positional, values,
+    ...(Object.keys(output).length ? { output } : {}) };
+  validateValues(command, values, positional, { scoped });
   return { command, positional, values, runtimeArgs, ...(Object.keys(output).length ? { output } : {}) };
 }

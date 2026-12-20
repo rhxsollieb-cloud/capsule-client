@@ -11,5 +11,6 @@ export function skillEnvironment(values = {}) {
     }
   }
   environment.CAPSULE_CLIENT_CLI = fileURLToPath(new URL("../cli.mjs", import.meta.url));
+  environment.CAPSULE_SKILL_SDK = new URL("./sdk.mjs", import.meta.url).href;
   return environment;
 }

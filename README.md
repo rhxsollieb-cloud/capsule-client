@@ -9,10 +9,12 @@ Windows 使用 Node.js 24 与 Git for Windows，在 PowerShell 中运行同一�
 
 ## 安装与连接
 
-推荐用 [GitHub CLI](https://cli.github.com/) 安装和更新。首次克隆公开仓库的默认 `main` 分支，以后在原目录用 `gh repo sync --source rhxsollieb-cloud/capsule-client --branch main` 快进更新。没有 GitHub CLI 时可下载[最新发行 ZIP](https://github.com/rhxsollieb-cloud/capsule-client/releases/latest)。完整步骤见[同事接入说明](docs/team-onboarding.md)。
+首次升级到 v0.3.0 时，旧版用户需先[手动更新一次](docs/team-onboarding.md#手动更新-github-cli-版)。以后官方 HTTPS 仓库的 main 分支在启动前自动检查，ZIP 安装请下载新版发行包。
+
+推荐用 [GitHub CLI](https://cli.github.com/) 安装和更新。首次克隆公开仓库的默认 `main` 分支，启动 `npm run ui` 时自动检查并快进。可用 `capsule self-update --check` 查看已安装与远程提交。没有 GitHub CLI 时可下载[最新发行 ZIP](https://github.com/rhxsollieb-cloud/capsule-client/releases/latest)。完整步骤见[同事接入说明](docs/team-onboarding.md)。
 
 ```powershell
-gh repo clone rhxsollieb-cloud/capsule-client
+gh repo clone https://github.com/rhxsollieb-cloud/capsule-client
 Set-Location -LiteralPath '.\capsule-client'
 npm.cmd ci
 npm.cmd run ui
@@ -119,6 +121,8 @@ guide读取随包说明；health、stat、search、activity等查询实际服务
 重复同步复用本地完整提交，跨进程等待同一缓存锁；新版本可通过增量bundle减少旧历史和媒体的重复传输。changed表示本地checkout是否切换，不等于是否下载。缓存、注册Skill和独立运行副本各有生命周期；失败、锁异常和SQLite发布边界见[缓存架构](docs/architecture.md#同步与运行)。
 
 CLI get、Office预览和工作台小原件共用有界原件缓存，每次条件重验身份及ETag，未变字节不重复下载；大媒体继续流式Range读取。后台纯查询暂停、未变详述不重取，租约与保存确认继续运行。容量、回收和计数验证见[原件缓存与流量](docs/content-cache.md)。
+
+CLI 确认写入后，会自动刷新此服务端、此胶囊已有的原件缓存和已同步的 Git 工作树。没有缓存时不会主动下载副本。遇到本地改动或网络故障，已成功的写入仍返回原回执，另附 `cacheWarnings`。保留本地改动后按需执行 `sync` 或重新读取，避免重复提交。需要离线文件时用 `get` 导出，后续提交不会改动导出的文件。详见[写入后刷新](docs/content-cache.md#cli-写入后刷新)。
 
 代码Skill使用SKILL.md和独立CLI，协作页面可选且纯本机运行。skill-register/status/start/stop经本机客户端稳定通道管理，Agent CLI与页面共享本机状态；无需协作时直接run，不启动页面。格式、就绪协议、升级及示例见[Skill说明](docs/skills.md)。
 

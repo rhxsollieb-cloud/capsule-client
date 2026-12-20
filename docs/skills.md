@@ -16,7 +16,7 @@ metadata:
   capsule-media: lazy-v1
 ```
 
-仅在服务端明确要求云媒体协议时，客户端为 code 胶囊重新请求带引用的 Git 包，并核对精确提交上的声明。快照和工作目录保留原始引用。未声明、文件校验不符或权限失效时停止。不要把引用文件本身当成媒体。示例适用于 scripts 下的模块。
+仅在服务端明确要求云媒体协议时，客户端为 code 胶囊重新请求带引用的 Git 包，并核对精确提交上的声明。快照和工作目录保留原始引用。未声明的 Skill 继续使用完整下载。文件校验不符或权限失效时停止。不要把引用文件本身当成媒体。示例适用于 scripts 下的模块。
 
 ```js
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -26,6 +26,8 @@ const bytes = await sdk.readSkillAsset(root, "assets/sample.wav");
 ```
 
 客户端run仅接受code类别的Skill。它沿用Agent Skills的SKILL.md说明形式，并增加胶囊客户端的版本、固定CLI和可选本机协作约定。格式、服务端校验与显式转换以[服务端API契约](../../capsule-server/docs/api.md)为准，普通files中的代码仍作为内容管理。本页可通过`capsule guide skills`离线渐进查询，数据模型见`capsule guide data`。
+
+开发新 Skill 或接入旧工具时，请先看[本地与远程开发](#本地与远程开发)。两种模式共用命令、通道和 SDK。
 
 ## 与常规Agent Skill的关系
 
@@ -104,7 +106,7 @@ writeSync(Number(process.env.CAPSULE_SKILL_READY_FD), JSON.stringify({ url: 'htt
 
 URL必须使用127.0.0.1或localhost、HTTP和明确端口，不能含用户名密码。就绪回执独立于stdout/stderr；15秒内没有回执、返回远端地址、页面不可访问或进程提前退出会停止本次启动并给出诊断。启动登记写入失败同样停止已创建的进程，保留原始错误及清理诊断。普通日志有界保留在本机登记记录。
 
-run 与 UI 启动器继承宿主环境并移除 CAPSULE_TOKEN、CAPSULE_LEASE_TOKEN 和 CAPSULE_ONLYOFFICE_JWT_SECRET。Windows 按环境变量名大小写不敏感地移除。其他环境值仍可继承。两种入口均设置 CAPSULE_SKILL_STATE、CAPSULE_SKILL_NAME 和 CAPSULE_SKILL_COMMIT，UI 启动器另设 CAPSULE_SKILL_READY_FD。实际 Cap 与提交可查 run 回执。直接调用登记 CLI 不经过这层过滤和身份注入。
+run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_TOKEN、CAPSULE_LEASE_TOKEN和CAPSULE_ONLYOFFICE_JWT_SECRET；Windows 按环境变量名大小写不敏感地移除。这不是环境白名单，也不会移除其他任意密钥。run 和 UI 都会收到当前 Skill 名称、模式、状态目录、CLI 和 SDK 入口。两者也会收到精确提交 CAPSULE_SKILL_COMMIT。UI 额外收到就绪文件描述符。直接调用登记CLI不经过这层过滤。
 
 客户端向 CLI 和协作页面提供 `CAPSULE_CLIENT_CLI`，值为当前安装的 Node CLI 绝对路径。需要读取独立知识文档时，可用 `process.execPath` 和独立参数启动该入口，通过当前用户的连接和读取权限获取指定胶囊的版本。
 
@@ -126,13 +128,13 @@ capsule --scope "Print Seed" stat "Print Seed 共享工作区"
 
 `extensions` 从 `GET /api/scopes/{宿主名称}` 取得宿主提交、权限和稳定身份 `incarnation`。Skill 连续调用时将该身份通过 `CAPSULE_SCOPE_INCARNATION` 传给后续带前缀的命令。未传时，客户端在本次命令开始时查询身份。内部库操作使用 `/api/scopes/{宿主名称}/…` 并发送和核对 `X-Capsule-Scope-Incarnation`。同名重建出现 `SCOPE_CHANGED` 时应停下并重新核对工作区。写入回执身份异常时先查原事件和版本，禁止自动重放。
 
-当前支持 `list`、`ls`、`where`、`stat`、`entries`、`read`、`get`、`put`、`put-batch`、`history`、`event`、`events` 及 `lease-*`。原版本 token、租约和权限检查照常生效。`lease-acquire` 命令后的 `--scope content` 等仍指定编辑范围。查询当前账号的 `me` 始终使用外层身份接口。未支持的命令以及不支持作用域的服务端会返回错误，不会回退到外层同名胶囊。
+内部库和外层复用同一份命令目录和执行逻辑。使用 `capsule --scope "Print Seed" help --json` 查看可用的通用命令，再用 `extensions` 查看宿主的自定义命令。原版本 token、租约和权限检查照常生效。`lease-acquire` 命令后的 `--scope content` 等仍指定编辑范围。查询当前账号的 `me` 始终使用外层身份接口。未支持的命令以及不支持作用域的服务端会返回错误，不会回退到外层同名胶囊。
 
 内部库 `get` 每次都向服务端鉴权并核对内部库身份。小原件按服务端、宿主路径、`incarnation`、胶囊名和文件入口隔离缓存。服务端确认强 ETag 未变并返回 304 时，可复用本机字节。返回 200 时读取本次正文。内部库不读取外层同名原件或 Git 同步目录。详见[原件缓存与流量](content-cache.md)。
 
 ## Skill 内部胶囊
 
-打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。内部创建和编辑由 Skill 按自己的版本和保存规则写入本机状态或服务端共享工作区。
+打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。使用 SDK 或 --scope 创建和编辑时，内容写入所选环境下该 Skill 独立的内部库。旧 Skill 的页面可以继续使用自己的存储适配器，原有数据需显式迁移。
 
 iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`。选择启用的 Skill 在核对来源和窗口后返回 `{type:"capsule:internal:declare",version:1,methods:[...]}`。声明随页面关闭或重载失效。双方使用 `{type:"capsule:internal:request",id,method,params}` 与 `{type:"capsule:internal:response",id,result}` 交换数据，失败用 `error` 字符串替代 `result`。`capsule:internal:refresh` 通知目录变化。
 
@@ -163,7 +165,7 @@ iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`
 
 ## 共享状态与升级
 
-CLI与UI都收到同一个CAPSULE_SKILL_STATE。状态、媒体日志和运行产物放这里，不写回已同步的版本代码。Skill自行设计自己的CLI参数和本机协议；需要数据库时使用其运行区SQLite，不在cap内部再建客户端登记。Agent驱动CLI的结果可由页面读取，人也可在页面操作后由CLI取得新状态。
+同一个环境和 Skill 的 CLI 与 UI 共享本机 CAPSULE_SKILL_STATE。缓存、依赖、个人草稿可存放于此。多人共同编辑的内容通过内部库保存，写入需核对版本。代码快照与业务内容独立。
 
 服务端新提交不会重建或覆盖正在运行的页面。本机UI活跃或待核对时，注册和run会限制版本混用；先关闭并核对旧UI，再注册新提交。注册和启动会校验登记work中的受管代码及snapshot，发现本机修改就停止并保留文件；逐文件流式核对Git对象。非受管依赖可以保存在work，snapshot则必须保持干净。run使用另建副本，不会借此检查或执行旧注册work。
 
@@ -174,3 +176,131 @@ CLI与UI都收到同一个CAPSULE_SKILL_STATE。状态、媒体日志和运行�
 [examples/quote-skill](../examples/quote-skill/SKILL.md)是自包含报价示例。CLI与UI共享运行区SQLite；页面保留未提交输入，Agent的CLI更新通过轮询可见，写入核对状态版本。无需UI时仍可独立执行CLI。
 
 旧演示脚本的环境入口仅作兼容或维护用途，例如`node --env-file=受保护配置文件 scripts/skill-demo-seed.mjs`；不要求普通员工编辑环境文件。此脚本只创建缺失的“报价协作 Skill”，已有同名cap会跳过，不覆盖用户修改；也可直接选中节点进入页面。
+
+## 本地与远程开发
+
+`--local` 使用独立开发库，`--remote` 使用已配置的团队服务。省略时读取 `CAPSULE_SKILL_MODE`，未设置时默认远程。命令行前缀优先。两种模式的代码都在本机运行，切换只改变数据来源和运行目录，无法连通时会报错。团队库写入会直接影响同事可见的内容。
+
+使用 Node.js 24 及以上和 Git。本地模式还需要已安装依赖的同级 `capsule-server` 源码，也可用 `CAPSULE_SERVER_ROOT` 指向该仓库。开发库位于客户端 home 的 `development` 子目录。通过 `capsule --local paths` 查询实际位置。开发服务只监听本机回环地址，无需团队登录。依赖安装和业务脚本自身仍可能联网。
+
+### 从空白工具开始
+
+```sh
+capsule --local create "画板示例" --kind code
+capsule --local --scope "画板示例" extensions
+capsule --local --scope "画板示例" create "笔记" --kind text
+capsule --local --scope "画板示例" mount "笔记" "/笔记"
+capsule --local --scope "画板示例" ls /
+capsule --local run "画板示例" -- capsules ls /
+```
+
+新模板自带 `capsules` 子命令。所有符合约定的旧 Skill 均可直接用 `--scope`，保留原来的 `run 名称 -- 参数`、UI、脚本和已保存的内容。原来使用本机 SQLite 或独立共享库的工具需主动接入 SDK 才会改变保存位置。业务工具的协作和撤销规则由工具提供。
+
+已有源码可以用以下方式在独立库首次导入。示例目录应包含 SKILL.md 和 scripts/cli.mjs，有 scripts/ui.mjs 时可预览页面。
+
+```sh
+capsule --local import ./my-skill "海报工具" --kind code
+capsule --local run "海报工具" -- --help
+capsule --local dev "海报工具"
+```
+
+`dev` 在前台输出本机地址。预览期间可开其他终端运行 CLI，按 Ctrl+C 停止页面。多个预览共用本地服务，最先启动的进程会等待其他使用者退出。需要跨命令续租时保持预览运行。单次命令退出后本地内容保留，服务端临时占用随进程结束。
+
+确认代码和依赖清单后，首次发布用 `capsule --remote import ./my-skill "海报工具" --kind code`，已有同名工具用 `stat` 读取版本，再用 `put` 或 `put-batch` 提交指定修改。只提交获准共享的源码和资源。发布不会自动带上本地内部库、个人草稿、缓存或依赖。切换为 `--remote` 后可使用相同的 `run`、`dev` 和 `--scope` 命令。
+
+### 内外胶囊共用的能力
+
+外层和每个内部库通过同一个 createLibrary 创建服务实例。两者共用胶囊、目录、版本、事件、租约与导入逻辑。客户端共用 ApiClient、命令定义、参数校验、处理器和写后刷新。内部请求额外核对宿主和稳定身份。宿主的读写权限实时生效。各库各自存放内容，同名不会串用。
+
+用 `capsule --scope "Print Seed" extensions --fields native,inherited,types,commands,channels` 读取本机实际能力。SDK 的 registry() 提供相同字段。inherited 根据当前命令目录生成。集成版核验清单如下。
+
+| 能力 | 通用命令 |
+| --- | --- |
+| 胶囊管理 | list、create、import、import-batch、copy、stat、update、rename、removal、delete |
+| 内容与附件 | entries、read、edit、details、write-details、query、write、get、put、put-batch、remove-entry、preview |
+| 数据库与文档 | table、table-write、office-write |
+| 位置与批量组织 | ls、mount、position、move、unmount、where、organize |
+| 版本与同步 | history、revert、event、events、sync |
+| 运行与日志 | run、journal-replay、convert-skill |
+| 发现与身份 | activity、guide、paths、health、doctor、overview、search、me、whoami |
+| 编辑占用 | lease-status、lease-acquire、lease-renew、lease-release |
+
+内部还提供 extensions 和 channel。登录连接、账户管理、备份管理、工作台启停、客户端升级和 Office 在线会话归外层管理。内部库目前使用服务端独立原件存储。标准操作共享不代表具体 Skill 的页面或自定义对象会自动获得全部菜单、业务协作和撤销逻辑。跨库走通道，页面适配需按协议实现。
+
+### 内部库和自定义命令
+
+`capsule --scope "海报工具" help` 列出继承的基础命令。可用 `list`、`stat`、`ls`、`read`、`put`、`mount`、`history` 及数据库等操作。完整类型以 `extensions` 的 native 为准，当前包括 text、image、audio、video、excel、word、file、files、database、code、markdown。内部 Word 和 Excel 支持文件操作，在线 Office 会话由外层管理。权限跟随宿主 Skill，各库独立维护名称、原件、挂载、版本和占用。重命名保留内部库，删除后同名重建会得到新库。内部库不递归创建下一级作用域。
+
+可在代码根目录添加 `capsule.extensions.json`，上限 64 KiB。省略文件时自动使用标准类型和通用命令。
+
+```json
+{
+  "version": 1,
+  "types": {
+    "board": { "base": "files", "body": "# 画板", "description": "海报工程" }
+  },
+  "commands": {
+    "boards": { "command": "list", "kind": "board" },
+    "design": { "command": "create", "kind": "board" },
+    "layout": { "skill": "layout" }
+  },
+  "channels": {
+    "import": [
+      { "use": "allow-kinds", "kinds": ["image", "markdown"] },
+      { "use": "limit-bytes", "bytes": 52428800 },
+      { "use": "receipt" }
+    ],
+    "export": [
+      { "use": "require-description" },
+      { "use": "prefix-description", "prefix": "海报组 " }
+    ]
+  }
+}
+```
+
+`design 封面` 新建画板，`boards` 按类型列出画板，`layout` 调用本 Skill 的 CLI 子命令。自定义类型可基于 files 或 markdown，使用 `assets/capsule.type.json` 记录类型，保留原生存储格式。禁止覆盖内置类型或命令。按类型分页时继续使用返回的 nextOffset，直到它为空。
+
+### 导入与导出
+
+同一环境内，`channel import` 从外层读入，`channel export` 向外层发布。先预演，核对来源提交、体积和目标，再将来源 token 传给第二次调用。可另取目标名，挂载路径末段需与目标名一致。
+
+```sh
+capsule --local --scope "海报工具" channel import "参考图" "素材" --path /素材 --dry-run
+capsule --local --scope "海报工具" channel import "参考图" "素材" --path /素材 --token "$SOURCE_TOKEN"
+capsule --local --scope "海报工具" channel export "封面" "发布稿" --dry-run
+```
+
+仅复制该版本的内容和简述。目标独立创建，重名或来源变化时停止。历史、登录凭据、权限和原有挂载不随副本迁移。数据库附件与挂载可能在目标创建后单独失败，遇到 incomplete、未知事件或已有回执时先核对目标，避免重复写入。
+
+拖拽使用当前注册版本的同一组通道规则。页面仍可用 accept、import、export 进行业务转换。拖出先产生发布草稿，提交后才创建外层副本。需要复制完整目录、数据库附件和版本回执时使用 CLI 或 SDK。
+
+### 在脚本中使用 SDK
+
+```js
+const { openSkill } = await import(process.env.CAPSULE_SKILL_SDK);
+const library = await openSkill({
+  hooks: [async (context, next) => {
+    const result = await next();
+    console.error(context.direction, result.target, result.dryRun);
+  }]
+});
+try {
+  const page = await library.execute(["list"]);
+  const plan = await library.transfer({ direction: "import", name: "参考图", dryRun: true });
+  console.log(JSON.stringify({ count: page.total, bytes: plan.bytes }));
+} finally {
+  await library.close();
+}
+```
+
+`library.mode` 可核对当前环境，`registry()` 获取类型与命令。SDK 直接返回对象。每个自定义钩子可以检查来源、修改简述、拒绝传输或调用一次 `await next()` 后处理结果。声明式规则先运行，SDK 钩子随后运行。预演也会经过钩子，外部副作用应等待正式提交成功。
+
+### Print Seed 示例
+
+```sh
+capsule --remote --scope "Print Seed" artworks
+capsule --remote --scope "Print Seed" editors list
+capsule --remote --scope "Print Seed" resources ls /项目
+```
+
+Print Seed 将共享工程保存在内部库，选中元素本身不会占用。实际编辑时才申请占用，停止操作约 1 秒后释放。撤销和重做按当前操作者及选中元素处理。多个 Agent 应各用稳定、独立的身份。旧本机作品不会自动上传。

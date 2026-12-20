@@ -1,3 +1,4 @@
+import { runTransfer, transferHooks } from "./transfer-hooks.mjs";
 import { action, contentUrl } from "./api.mjs";
 import { currentIdentity, canCreate, canEdit } from "./permissions.mjs";
 import { directoryKinds, kindLabels } from "./dom.mjs";
@@ -23,7 +24,7 @@ async function originalResponse(url, commit, method) {
 }
 
 export class CapsuleTransfers {
-  constructor() { this.dragListeners = new Set(); }
+  constructor({ hooks = [] } = {}) { this.dragListeners = new Set(); this.hooks = hooks; }
 
   watchDrag(listener) {
     this.dragListeners.add(listener);
@@ -213,7 +214,11 @@ export class CapsuleTransfers {
       file = new File([blob], filename, { type: blob.type });
     }
     this.checkIdentity(drag);
-    return bridge.request("import", { source, file, target });
+    const hooks = [...transferHooks(bridge.channels?.import), ...this.hooks];
+    return runTransfer({ direction: "import", source, file, target, description: description ?? "", bytes: file?.size }, hooks, value => {
+      this.checkIdentity(drag);
+      return bridge.request("import", { source: { ...source, description: value.description }, file: value.file, target });
+    });
   }
 
   async prepareExport(ticket, parentPath) {
@@ -226,7 +231,12 @@ export class CapsuleTransfers {
     if (typeof name !== "string" || !name || !Object.hasOwn(kindLabels, kind) ||
         directoryKinds.has(kind) && kind !== "markdown" || !(file instanceof File) || typeof description !== "string")
       throw new Error("Skill 需返回可发布的胶囊名称、类别和原件");
-    return this.onExport?.({ parentPath, name, kind, description, file });
+    return runTransfer({ direction: "export", source: { name, kind }, target: name, file, description, bytes: file.size },
+      [...transferHooks(drag.bridge.channels?.export), ...this.hooks], value => {
+        this.checkIdentity(drag);
+        if (!canCreate()) throw new Error("当前身份没有创建权限");
+        return this.onExport?.({ parentPath, name, kind, description: value.description, file: value.file });
+      });
   }
 }
 

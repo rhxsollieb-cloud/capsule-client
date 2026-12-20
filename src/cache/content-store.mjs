@@ -76,6 +76,24 @@ export class ContentCache {
       unlinkSync(file);
     } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
+  async entries(name, { signal, scope } = {}) {
+    if (!existsSync(this.files)) return [];
+    return this.index((database) => database.prepare(
+      "SELECT cache_key, entry FROM content_cache WHERE server_url=? AND name=?",
+    ).all(this.config.serverUrl, name)
+      .filter(row => row.cache_key === this.identity(name, row.entry || undefined, scope).key)
+      .map(({ entry }) => entry || undefined), { signal });
+  }
+  // Called under the entry lock. Never remove a file supplied by a caller.
+  async discard(identity, { signal } = {}) {
+    return this.index((database) => {
+      const row = database.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
+      if (!row) return;
+      if (row.server_url !== this.config.serverUrl || row.name !== identity.name || row.entry !== identity.entry) throw invalid();
+      this.remove(row);
+      database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(identity.key);
+    }, { signal });
+  }
   async read(identity, maximum, { signal } = {}) {
     return this.index((database) => {
       const row = database.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);

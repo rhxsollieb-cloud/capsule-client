@@ -34,6 +34,7 @@ export async function peerSession(record, principal) {
     // Proof is a response header. Never load another local application's body.
     await response.body?.cancel();
     if (response.ok && response.headers.get("X-Skill-Proof") === sign(owner.key, session.id, url, challenge))
-      return { id: session.id, url, state: "running", ownerPort: owner.port };
+      return { id: session.id, url, state: "running", ownerPort: owner.port,
+        ...(session.channels ? { channels: session.channels } : {}) };
   } catch { /* Unreachable or unverified sessions keep their existing recovery path. */ }
 }

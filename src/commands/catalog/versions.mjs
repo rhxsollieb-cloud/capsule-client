@@ -26,7 +26,7 @@ export const group = {
   {
     name: "sync", arity: [1,1], handler: "sync",
     options: {  },
-    help: "sync 名称\n取得服务端当前精确提交，本地有未提交修改时拒绝同步。",
+    help: "sync 名称\n取得服务端当前精确提交，本地有未提交修改时拒绝同步。结果含 originals 时在该目录使用完整原件，repository 保留 Git 版本和媒体引用。",
   },
   ],
 };

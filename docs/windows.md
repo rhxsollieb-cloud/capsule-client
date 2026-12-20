@@ -10,7 +10,7 @@
 node --version
 git --version
 gh --version
-gh repo clone rhxsollieb-cloud/capsule-client
+gh repo clone https://github.com/rhxsollieb-cloud/capsule-client
 Set-Location -LiteralPath '.\capsule-client'
 npm.cmd ci
 node src/cli.mjs help

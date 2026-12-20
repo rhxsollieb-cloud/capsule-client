@@ -1,8 +1,11 @@
-import { cp, readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { constants } from "node:fs";
+import { copyFile, cp, mkdir, readdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { git } from "../system/process.mjs";
 import { prepareWorkingCopy, validateCheckoutTree } from "../system/gitWorkingCopy.mjs";
 import { snapshotCachedVersion } from "../cache/snapshot.mjs";
+import { inspectOriginals, verifyBytes } from "../cache/media-sync.mjs";
+import { regularEntry } from "../system/paths.mjs";
 import { loadSkill, CLI_ENTRY } from "../skills/format.mjs";
 
 async function inspectFiles(directory, root = false) {
@@ -27,12 +30,23 @@ export async function prepareRun(config, synced, directory) {
   if (await git(["rev-parse", "HEAD"], snapshot) !== version.commit)
     throw new Error("运行快照与缓存元数据提交不一致");
   await inspectFiles(snapshot, true);
-  await cp(snapshot, work, {
-    recursive: true,
-    force: false,
-    errorOnExist: true,
-    filter: (source) => source !== join(snapshot, ".git"),
-  });
+  if (version.originals) {
+    const { files } = await inspectOriginals(version.originals, snapshot, version.commit);
+    await mkdir(work);
+    for (const [path, file] of files) {
+      const target = join(work, path);
+      await mkdir(dirname(target), { recursive: true });
+      await copyFile(await regularEntry(version.originals, path), target, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
+      if (!await verifyBytes(target, file)) throw new Error("运行原件与已选择的提交不符");
+    }
+  } else {
+    await cp(snapshot, work, {
+      recursive: true,
+      force: false,
+      errorOnExist: true,
+      filter: (source) => source !== join(snapshot, ".git"),
+    });
+  }
   const { entry, ...skill } = await loadSkill(work);
   return { entry, work, skill };
 }

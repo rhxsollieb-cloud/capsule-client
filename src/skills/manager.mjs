@@ -7,10 +7,12 @@ import { spawnInterface, stopProcess } from "./process.mjs";
 import { prepareSkillWorkspace, verifySkillWorkspace } from "./workspace.mjs";
 import { withCacheLock } from "../cache/lock.mjs";
 import { skillPaths } from "../storage/paths.mjs";
+import { registeredChannels } from "./extensions.mjs";
 
 const failure = (message, code = "SKILL_LOCAL") => Object.assign(new Error(message), { status: 409, code });
 const active = (session) => session && ["starting", "running", "stopping"].includes(session.state);
 const publicSession = (session) => ({ id: session.id, state: session.state, ...(session.url ? { url: session.url } : {}),
+  ...(session.channels ? { channels: session.channels } : {}),
   ...(session.child?.pid ? { pid: session.child.pid } : {}),
   startedAt: session.startedAt, ...(session.error ? { error: session.error } : {}),
   ...(session.output ? { output: session.output } : {}), ...(session.exitCode !== undefined ? { exitCode: session.exitCode } : {}) });
@@ -95,10 +97,12 @@ export class SkillManager {
       const record = await readRegistration(this.config, name);
       if (!record.uiEntry) throw failure("此 Skill 没有 scripts/ui.mjs；直接使用独立 CLI 即可", "SKILL_NO_UI");
       await verifySkillWorkspace(record);
-      const session = spawnInterface(record, { redact: (value) => this.api.redact(value), onExit: async (finished) => {
+      const channels = await registeredChannels(record.snapshot);
+      const session = spawnInterface(record, { development: this.config.development, redact: (value) => this.api.redact(value), onExit: async (finished) => {
         await updateRegistrationSession(this.config, name, finished.id, publicSession(finished));
       } });
       session.owner = createOwner(this.shared.ownerPort, principal, this.shared.ownerIPv6);
+      session.channels = channels;
       record.owner = session.owner;
       this.sessions.set(name, session);
       try {

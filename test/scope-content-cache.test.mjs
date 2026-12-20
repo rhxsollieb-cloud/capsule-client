@@ -10,6 +10,7 @@ import { ApiClient } from "../src/api/client.mjs";
 import { scopedApi } from "../src/api/scope.mjs";
 import { ContentCache } from "../src/cache/content-store.mjs";
 import { revalidatedContent } from "../src/cache/content.mjs";
+import { refreshExisting } from "../src/cache/refresh.mjs";
 import { saveCachedVersion } from "../src/cache/metadata.mjs";
 import { cacheDirectory } from "../src/cache/sync.mjs";
 
@@ -92,4 +93,44 @@ test("内部库原件按服务端、宿主和身份隔离，重验命中零正�
   await query(first, host, incarnation, "README.md", true);
   assert.deepEqual(requests, [undefined, etag, undefined, undefined, undefined, etag]);
   assert.equal(transferred, 4 * content.length);
+
+  // Git homes differ, while the shared body cache only refreshes entries
+  // for the exact host and incarnation that performed the write.
+  const api = await scopedApi(new ApiClient(first), host, incarnation);
+  assert.notEqual(api.config.home, first.home);
+  assert.deepEqual(await cache.entries(name), [undefined]);
+  assert.deepEqual(await cache.entries(name, { scope: api.scope }), ["README.md"]);
+  const another = await scopedApi(new ApiClient(first), host, randomUUID());
+  await revalidatedContent(another, name, "other.png");
+  await refreshExisting(api, { name }, (_key, error) => assert.fail(error));
+  assert.equal(requests.length, 8);
+  assert.deepEqual(requests.slice(-2), [undefined, etag]);
+  assert.equal(transferred, 5 * content.length);
+});
+
+test("内部库流式读取可重验当前内部仓库的 Git 副本，换库后不得复用", async t => {
+  const home = await mkdtemp(join(tmpdir(), "capsule-scope-git-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const bytes = Buffer.from("inner");
+  const etag = '"' + createHash("sha1").update("blob 5\0inner").digest("hex") + '"';
+  const requests = [], name = "sample.md", host = "Print Seed", incarnation = randomUUID();
+  const outer = new ApiClient({ home, serverUrl: "https://scope.invalid" }, async (_url, { headers, method }) => {
+    const id = headers.get("X-Capsule-Scope-Incarnation");
+    requests.push([id, method]);
+    return new Response(method === "HEAD" ? null : bytes, { headers: {
+      ETag: etag, "Content-Length": String(bytes.length), "X-Capsule-Scope-Incarnation": id,
+    } });
+  });
+  const api = await scopedApi(outer, host, incarnation);
+  const repo = join(cacheDirectory(api.config, name), "repository");
+  await mkdir(repo, { recursive: true });
+  await writeFile(join(repo, "README.md"), bytes);
+  await saveCachedVersion(api.config, { name, kind: "markdown", commit: "a".repeat(40) }, repo);
+  const other = await scopedApi(outer, host, randomUUID());
+  for (const client of [api, other]) {
+    const { response, cacheHit } = await revalidatedContent(client, name, "README.md", { allowStreaming: true });
+    assert.equal(cacheHit, client === api);
+    assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  }
+  assert.deepEqual(requests, [[incarnation, "HEAD"], [other.scope.incarnation, "GET"]]);
 });

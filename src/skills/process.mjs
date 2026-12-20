@@ -32,9 +32,10 @@ export async function stopProcess(session) {
     throw new Error("Skill UI 进程树尚未确认退出，请核对本机进程；当前占用仍保留");
 }
 
-export function spawnInterface(record, { redact = (value) => value, onExit } = {}) {
-  const environment = skillEnvironment({ CAPSULE_SKILL_STATE: record.state, CAPSULE_SKILL_NAME: record.name,
-    CAPSULE_SKILL_COMMIT: record.commit, CAPSULE_SKILL_READY_FD: "3" });
+export function spawnInterface(record, { development, redact = (value) => value, onExit } = {}) {
+  const environment = skillEnvironment({ ...development?.environment, CAPSULE_SKILL_STATE: record.state, CAPSULE_SKILL_NAME: record.name,
+    CAPSULE_SKILL_MODE: development ? "local" : "remote",
+    CAPSULE_SKILL_CODE_SCOPE: "", CAPSULE_SKILL_COMMIT: record.commit, CAPSULE_SKILL_READY_FD: "3" });
   const child = spawn(process.execPath, [record.uiEntry], {
     cwd: record.work, env: environment, shell: false,
     windowsHide: true,

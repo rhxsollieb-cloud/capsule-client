@@ -259,3 +259,24 @@ test("拖拽期间已显示的来源提交发生变化时不会读取新原件",
   await assert.rejects(transfers.dropFromFrame(outerDrag(transfers, "图.png", { commit: "shown-revision" }), bridge, { path: "/" }), /来源胶囊已变化/u);
   assert.deepEqual(seen, ["/ui/action"]);
 });
+
+test("拖拽双向使用当前注册版本的通道规则，拒绝后不交付", async t => {
+  account(t);
+  const transfers = new CapsuleTransfers();
+  t.mock.method(globalThis, "fetch", async url => url === "/ui/action"
+    ? Response.json({ name: "来源", kind: "image", description: "图", commit: "rev", token: "tok" })
+    : new Response("bytes", { headers: { "X-Capsule-Commit": "rev" } }));
+  const bridge = {
+    channels: { import: [{ use: "limit-bytes", bytes: 3 }], export: [{ use: "prefix-description", prefix: "发布 " }] },
+    async request(method) {
+      assert.equal(method, "export");
+      return { name: "副本", kind: "image", description: "图", file: new File(["bytes"], "图.png") };
+    },
+  };
+  await assert.rejects(transfers.dropFromFrame(outerDrag(transfers, "来源"), bridge, {}), /大小限制/);
+  transfers.onExport = draft => draft;
+  const drag = dragEvent();
+  transfers.beginInternal(drag, bridge, { id: "123", kind: "image" });
+  const draft = await transfers.prepareExport(drag.dataTransfer.getData("application/x-capsule-internal"), "/");
+  assert.equal(draft.description, "发布 图");
+});

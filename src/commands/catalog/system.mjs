@@ -4,6 +4,10 @@ export const group = {
   id: "system", title: "发现与诊断",
   commands: [
   {
+    name: "self-update", arity: [0, 0], handler: "clientUpdate", offline: true, options: { check: flag },
+    help: "self-update [--check]\n检查或更新本机客户端。仅快进官方 Git 主分支，--check 只检查版本。运行中的工作台在下次启动时更新。",
+  },
+  {
     name: "activity", arity: [1, 1], handler: "activity",
     options: {},
     help: "activity 名称\n只读查询胶囊当前编辑会话、排队/处理中事件与Office状态，不注册或发送心跳。count为编辑会话数，不是人数；占用仅提示，不是排他锁，保存仍需核对原token。",

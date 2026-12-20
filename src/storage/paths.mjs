@@ -10,7 +10,8 @@ export function clientPaths(config) {
     contentCache: join(config.home, "content-cache"),
     runs: join(config.home, "runs"),
     skills: join(config.home, "skills"),
-    serverUrl: config.serverUrl,
+    serverUrl: config.development?.url || config.serverUrl,
+    ...(config.development ? { mode: "local", workspace: config.development.root } : {}),
     clientUrl: config.clientUrl || "http://127.0.0.1:5183",
   };
 }

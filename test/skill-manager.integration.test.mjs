@@ -5,6 +5,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ApiClient } from "../src/api/client.mjs";
 import { SkillManager } from "../src/skills/manager.mjs";
+import { previewSkill } from "../src/skills/preview.mjs";
 import { readRegistration } from "../src/skills/registry.mjs";
 import { runCapsule } from "../src/runtime/run.mjs";
 import { createUiApplication } from "../src/ui/application.mjs";
@@ -78,6 +79,9 @@ test("真实注册不执行UI，独立CLI与本机UI共享状态，停止和客�
     assert.equal(fromCli.stdout, "written-by-cli");
     const running = await action("skill-start");
     assert.equal(running.state, "running");
+    const reused = await previewSkill(api, cap.name);
+    assert.equal(reused.reused, true);
+    assert.equal(reused.url, running.session.url);
     assert.equal(await fetch(running.session.url).then((response) => response.text()), "written-by-cli");
     const other = createUiApplication({config, api, port:0});
     try {
@@ -204,5 +208,22 @@ test("启动后的登记失败仍终止已创建UI进程，保留可查询诊断
     assert.equal((await manager.status(cap.name)).session.error, session.error);
     await withClientDatabase(config.home, (database) => database.exec("DROP TRIGGER fail_ui_start"));
     assert.equal((await manager.start(cap.name)).state, "running");
+  } finally { await manager.close(); }
+});
+
+test("页面从已核验的注册快照取得拖拽规则，更新代码不热切换已运行页面的规则", {
+  skip: missingServer, timeout: 30000,
+}, async t => {
+  const { application, manager, cap } = await skillFixture(t);
+  const entry = "capsule.extensions.json";
+  const channels = { import: [{ use: "allow-kinds", kinds: ["image"] }] };
+  const updated = await application.capsules.write(cap.name, { token: cap.token, entry, body: JSON.stringify({ version: 1, channels }) });
+  try {
+    const running = await manager.start(cap.name);
+    assert.deepEqual(running.session.channels, channels);
+    await application.capsules.write(cap.name, { token: updated.token, entry, body: JSON.stringify({ version: 1 }) });
+    const status = await manager.status(cap.name);
+    assert.equal(status.updateAvailable, true);
+    assert.deepEqual(status.session.channels, channels);
   } finally { await manager.close(); }
 });

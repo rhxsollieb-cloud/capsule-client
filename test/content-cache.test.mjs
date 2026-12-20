@@ -9,6 +9,7 @@ import test from "node:test";
 import { ApiClient } from "../src/api/client.mjs";
 import { revalidatedContent } from "../src/cache/content.mjs";
 import { ContentCache } from "../src/cache/content-store.mjs";
+import { refreshAfterWrite } from "../src/commands/write-cache.mjs";
 import { withClientDatabase } from "../src/storage/database.mjs";
 import { readOfficeSource } from "../src/office/source.mjs";
 import { execute } from "../src/system/process.mjs";
@@ -31,6 +32,54 @@ async function fixture(t) {
   return { home, api, state };
 }
 async function body(result) { return Buffer.from(await result.response.arrayBuffer()); }
+
+test("写后只重验本服务器的已缓存入口，超限原件淘汰旧值且不下载正文", async (t) => {
+  const { api, state } = await fixture(t);
+  const name = "手册.md";
+  const cache = new ContentCache(api.config);
+  const other = new ContentCache({ ...api.config, serverUrl: "https://other.test" });
+  const old = state.bytes;
+  for (const entry of [undefined, "README.md", "assets/icon.png"])
+    await cache.publish(cache.identity(name, entry), old, tag(old));
+  await other.publish(other.identity(name), old, tag(old));
+  const args = { command: "write-details", positional: [name], values: {} };
+  const receipt = { name, kind: "markdown", commit: "2".repeat(40) };
+  state.bytes = Buffer.from("new");
+  await refreshAfterWrite(api, args, receipt);
+  assert.equal(state.requests, 2);
+  for (const entry of [undefined, "README.md"])
+    assert.deepEqual((await cache.read(cache.identity(name, entry))).bytes, state.bytes);
+  assert.deepEqual((await cache.read(cache.identity(name, "assets/icon.png"))).bytes, old);
+  assert.deepEqual((await other.read(other.identity(name))).bytes, old);
+  let cancelled = 0;
+  api.fetcher = async () => new Response(new ReadableStream({ cancel() { cancelled++; } }), {
+    headers: { "Content-Length": String(17 * 1024 * 1024), ETag: tag(old) },
+  });
+  await refreshAfterWrite(api, args, receipt);
+  assert.equal(cancelled, 2);
+  assert.equal(receipt.cacheWarnings, undefined);
+  assert.equal(await cache.read(cache.identity(name)), undefined);
+  assert.equal(await cache.read(cache.identity(name, "README.md")), undefined);
+});
+
+test("写后重验失败保留回执、隐藏凭据，下次正常读取仍校验新版本", async (t) => {
+  const { api, state } = await fixture(t);
+  const name = "手册.md";
+  await revalidatedContent(api, name);
+  const fetcher = api.fetcher;
+  api.fetcher = async () => { throw new Error("离线 employee-secret"); };
+  const args = { command: "write", positional: [name], values: { body: "-" } };
+  const receipt = { name, kind: "markdown", commit: "3".repeat(40), eventId: "confirmed" };
+  let log = "";
+  await refreshAfterWrite(api, args, receipt, { write: (message) => { log += message; } });
+  assert.equal(receipt.eventId, "confirmed");
+  assert.equal(receipt.cacheWarnings[0].code, "NETWORK_ERROR");
+  assert.match(log, /已提交.*请勿重复写入/);
+  assert.doesNotMatch(log + JSON.stringify(receipt), /employee-secret/);
+  api.fetcher = fetcher;
+  state.bytes = Buffer.from("server result");
+  assert.deepEqual(await body(await revalidatedContent(api, name)), state.bytes);
+});
 
 test("重复读取和仅元数据变更以304复用原件，每次仍鉴权并返回本次提交", async (t) => {
   const { api, state, home } = await fixture(t);

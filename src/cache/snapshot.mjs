@@ -4,6 +4,7 @@ import { git } from "../system/process.mjs";
 import { cacheDirectory } from "./sync.mjs";
 import { withCacheLock } from "./lock.mjs";
 import { cachedVersion } from "./metadata.mjs";
+import { isMediaCommit, mediaRef, originalsPath } from "./media-sync.mjs";
 import { assertWorkingTree } from "../system/gitWorkingCopy.mjs";
 
 export async function snapshotCachedVersion(config, synced, destination) {
@@ -25,6 +26,10 @@ export async function snapshotCachedVersion(config, synced, destination) {
     await git(["clone", "--no-checkout", "--no-hardlinks", "--", repository, destination], dirname(destination));
     if (await git(["rev-parse", "--verify", synced.commit + "^{commit}"], destination) !== version.commit)
       throw new Error("运行快照与缓存元数据提交不一致");
+    if (await isMediaCommit(repository, version.commit)) {
+      await git(["update-ref", mediaRef(version.commit), version.commit], destination);
+      return { ...version, originals: originalsPath(directory, version.kind, version.commit) };
+    }
     return version;
   });
 }

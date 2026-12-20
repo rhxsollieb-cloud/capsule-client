@@ -1,7 +1,7 @@
 import { revalidatedContent } from "../cache/content.mjs";
+import { detailsEntry } from "./content.mjs";
 import { contentDigest, patchBytes, patchError, patchText } from "./text-patch.mjs";
 
-const bodyEntries = { markdown: "README.md", code: "SKILL.md", files: "说明.md", database: "说明.md" };
 const hasVersion = (value) => typeof value?.token === "string" && /^[a-f0-9]{64}$/.test(value.token) &&
   typeof value.commit === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value.commit);
 
@@ -14,7 +14,7 @@ async function inspect(api, item) {
   if (item.token !== undefined && (item.token !== record.token || item.commit !== record.commit))
     throw patchError("内容版本已变化，请重新预演", 409, "VERSION_CONFLICT");
   if (record.permissions?.edit === false) throw patchError("当前身份无法编辑此cap", 403, "FORBIDDEN");
-  const entry = item.entry ?? (record.kind === "text" ? name : Object.hasOwn(bodyEntries, record.kind) ? bodyEntries[record.kind] : undefined);
+  const entry = item.entry ?? detailsEntry(record);
   if (!entry) throw patchError("此cap需要指定文本原件entry");
   if (record.kind === "database" && entry !== "说明.md" && !entry.startsWith("media/"))
     throw patchError("数据库正文仅支持说明.md及明确指定的文字媒体条目");

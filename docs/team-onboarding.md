@@ -12,7 +12,7 @@
 node --version
 git --version
 gh --version
-gh repo clone rhxsollieb-cloud/capsule-client
+gh repo clone https://github.com/rhxsollieb-cloud/capsule-client
 Set-Location -LiteralPath '.\capsule-client'
 npm.cmd ci
 npm.cmd run ui
@@ -22,7 +22,24 @@ npm.cmd run ui
 
 macOS 和 Linux 使用相同的克隆命令，然后执行 `cd capsule-client`、`npm ci` 和 `npm run ui`。
 
-## 更新 GitHub CLI 版
+## 客户端自动更新
+
+从 v0.2.0 或更早的安装升级时，先按下文步骤手动更新一次。没有 GitHub CLI 时也可使用 `git clone https://github.com/rhxsollieb-cloud/capsule-client.git` 安装。执行 `git remote get-url origin` 可核对当前来源，SSH 地址和第三方镜像均不会自动更新。
+
+从官方 HTTPS 仓库安装的 main 分支在每次 `npm run ui` 启动前检查 Git 提交。已打开工作台时不会打断编辑，关闭后下次启动再检查。普通胶囊命令不会自动升级客户端。Git 版按提交判断版本，即使 package.json 的版本号相同也能识别新提交。
+
+```sh
+capsule self-update --check
+capsule self-update
+```
+
+未链接短命令时使用 `node src/cli.mjs self-update --check` 或 `npm run client:update`。检查只刷新 Git 远程引用，current 和 latest 分别给出本机和主分支提交。state 为 current 表示已是最新，available 表示有更新，updated 表示已完成快进。deferred 会说明暂缓原因，unsupported 表示安装渠道不匹配。ZIP 安装沿用下文发行包步骤。
+
+只允许从官方仓库快进。更新前先在临时目录构建页面并检查 CLI，依赖变化时根据锁文件准备新依赖。准备失败或离线时沿用原版本。主分支有本机修改、存在暂存内容、分支分叉或工作台正在运行时暂缓更新。不会自动提交、推送、暂存或丢弃自己的修改。更新保留登录、缓存、Skill 状态和本机草稿。设置 `CAPSULE_AUTO_UPDATE=0` 可停用启动检查。
+
+开发分支默认不更新。维护者可在当前仓库用 `git config --local capsule.autoUpdateBranch 分支名` 指定一条允许跟随官方 main 的开发分支。仅允许不与更新文件重叠的未暂存改动，依赖清单有差异也会暂停。删除该配置即可恢复默认规则。
+
+## 手动更新 GitHub CLI 版
 
 先保存并停止旧工作台，在原来的克隆目录确认当前分支为 `main`。
 

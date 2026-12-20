@@ -30,7 +30,12 @@ export async function readSkillAsset(root, entry, { signal } = {}) {
   const { CAPSULE_SKILL_NAME: name, CAPSULE_SKILL_COMMIT: commit } = process.env;
   if (!name || !/^[a-f0-9]{40}(?:[a-f0-9]{24})?$/u.test(commit || ""))
     throw new Error("云附件需要从已登录的 Capsule 客户端启动当前版本的 Skill");
-  const result = await readSkillContent(name, entry, { signal });
+  // A host extension also runs inside a scope, but its code lives outside.
+  // Only the runtime that synced scoped code sets this separate identity.
+  const scope = process.env.CAPSULE_SKILL_CODE_SCOPE || undefined;
+  if (scope && (!process.env.CAPSULE_SCOPE_INCARNATION || scope !== process.env.CAPSULE_SKILL_SCOPE))
+    throw new Error("内部代码的宿主身份缺失或不匹配，请重新启动 Skill");
+  const result = await readSkillContent(name, entry, { scope, signal });
   if (result.commit !== commit)
     throw Object.assign(new Error("Skill 版本已变化，请重新启动后读取附件"), { code: "CONTENT_VERSION_CHANGED", status: 409 });
   if (result.bytes.length !== Number(size) || !matchesContentTag(result.bytes, '"' + oid + '"') ||

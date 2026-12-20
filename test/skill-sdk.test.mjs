@@ -25,7 +25,7 @@ async function fixture(t) {
   const server = createServer((req, res) => {
     const auth = req.headers.authorization, condition = req.headers["if-none-match"];
     requests.push({ url: req.url, auth, condition, incarnation: req.headers[scopeHeader] });
-    if (auth !== "Bearer alice" || !state.allowed) {
+    if (auth !== (state.local ? undefined : "Bearer alice") || !state.allowed) {
       res.writeHead(403, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ code: "FORBIDDEN" }));
       return;
@@ -127,4 +127,22 @@ test("SDK 重验返回超限版本时取消传输，不回退缓存或复用失�
   state.oversized = false;
   assert.equal((await read(name, entry)).cacheHit, true);
   assert.deepEqual(requests.map(r => r.condition), [undefined, etag, etag]);
+});
+
+test("本地 SDK 沿用独立开发工作区和回环服务，禁止携带远程登录或退回外部配置", async t => {
+  const { read, env, requests, state, bytes } = await fixture(t);
+  const root = env.CAPSULE_CLIENT_HOME;
+  env.CAPSULE_SKILL_MODE = "local";
+  env.CAPSULE_LOCAL_WORKSPACE = root;
+  env.CAPSULE_CLIENT_HOME = join(root, "client");
+  state.local = true;
+  assert.deepEqual((await read(name, entry)).bytes, bytes);
+  assert.equal((await read(name, entry)).cacheHit, true);
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every(request => request.auth === undefined));
+  env.CAPSULE_SERVER_URL = "https://remote.invalid";
+  await assert.rejects(read(name, entry), { code: "LOCAL_DEVELOPMENT_INVALID" });
+  env.CAPSULE_SKILL_MODE = "remote";
+  await assert.rejects(read(name, entry), /运行模式不匹配/u);
+  assert.equal(requests.length, 2);
 });

@@ -140,6 +140,7 @@ export class SkillView {
         onRefresh: () => { if (current()) this.capsules?.refresh(); },
         onDrop: (ticket, target) => { if (current()) return this.capsules?.dropFromFrame(ticket, target); },
       });
+      channel.channels = status.session.channels;
       this.capsuleChannel = channel;
       replace(this.stage, frame);
     } else if (!url) {

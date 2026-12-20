@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { createScopedClient } from "../api/scope.mjs";
 import { synchronize } from "../cache/sync.mjs";
 import { execute } from "../system/process.mjs";
 import { prepareRun } from "./snapshot.mjs";
@@ -44,13 +45,21 @@ async function recordResult(api, result, logCap) {
   return result;
 }
 
-export async function runCapsule(api, name, args = [], { logCap, journalCap } = {}) {
+export async function runCapsule(api, name, args = [], { logCap, journalCap, childScope } = {}) {
+  if (childScope && (api.scope || childScope.name !== name))
+    throw new Error("扩展命令必须来自当前作用域的宿主 Skill");
   const synced = await synchronize(api, name, { kind: "code" });
+  // An extension runs its host's code and uses the host's existing installation,
+  // while its isolated run log and child CLI belong to the requested scope.
+  const runtime = childScope ? await createScopedClient(api.config, name, api.fetcher) : api;
+  if (childScope && (childScope.incarnation !== runtime.scope.incarnation ||
+      childScope.commit !== synced.commit || runtime.scope.commit !== synced.commit))
+    throw Object.assign(new Error("扩展声明或宿主版本已变化，请重新读取"), { status: 409, code: "SCOPE_CHANGED" });
   const registration = await readRegistration(api.config, synced.name);
   if (activeInterfaceStates.has(registration?.lastSession?.state) && registration.commit !== synced.commit)
     throw Object.assign(new Error("此skill的旧UI仍在运行或状态未确认，CLI与UI必须使用同一提交；请先使用skill-stop停止，再用skill-register注册最新版本后运行"), { status: 409, code: "SKILL_UPDATE_PENDING" });
   const id = randomUUID();
-  const directory = join(api.config.home, "runs", id);
+  const directory = join(runtime.config.home, "runs", id);
   await mkdir(directory, { recursive: true });
   const identity = {
     id,
@@ -66,7 +75,17 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap } = 
     const paths = skillPaths(api.config, synced.name);
     await mkdir(paths.state, { recursive: true });
     const environment = skillEnvironment({
-      CAPSULE_SKILL_STATE: paths.state, CAPSULE_SKILL_NAME: synced.name, CAPSULE_SKILL_COMMIT: synced.commit,
+      CAPSULE_SKILL_STATE: paths.state,
+      CAPSULE_SKILL_NAME: synced.name,
+      CAPSULE_SKILL_COMMIT: synced.commit,
+      CAPSULE_SKILL_CODE_SCOPE: api.scope?.name || "",
+      CAPSULE_SKILL_MODE: "remote",
+      ...(runtime.scope ? {
+        CAPSULE_SKILL_SCOPE: runtime.scope.name,
+        CAPSULE_SCOPE_INCARNATION: runtime.scope.incarnation,
+        CAPSULE_SERVER_URL: api.config.serverUrl,
+      } : {}),
+      ...runtime.config.development?.environment,
     });
     delete environment.CAPSULE_PRODUCTION_RECEIPT;
     if (journalCap) environment.CAPSULE_PRODUCTION_RECEIPT = productionReceiptPath(directory);
@@ -86,7 +105,7 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap } = 
   }
   if (journalCap) {
     try {
-      const written = await publishProductionReceipt(api, journalCap, identity, { optional: true });
+      const written = await publishProductionReceipt(runtime, journalCap, identity, { optional: true });
       if (written) result.journal = written;
     } catch (error) {
       result.journal = { name: journalCap, receipt: productionReceiptPath(directory),
@@ -94,7 +113,7 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap } = 
       result.logError = { journal: error.message };
     }
   }
-  await recordResult(api, result, logCap);
+  await recordResult(runtime, result, logCap);
   if (executionError) {
     executionError.result = result;
     throw executionError;

@@ -43,7 +43,11 @@ src/operations/admin.mjs维护员工登录设置、兼容凭据、cap三档权�
 
 缓存按服务端根地址与cap名称隔离。src/cache/lock.mjs先写完唯一claim，再用hardlink原子发布跨进程锁，避免暴露半写身份。同步和运行快照读取共享同一锁；默认最多等待30秒，超时返回409/CACHE_BUSY，不启动另一份同cap传输。取得锁后stat一次，返回提交是本次同步基准，服务端此后仍可能更新。命中缓存仍会联网取得基准并检查完整性，不是离线运行。
 
-同步要求服务端支持 API v3 的 `GET /api/capsules/:name/bundle?commit=…&base=…`，此接口从服务端提交 `7a67b51` 起支持增量基线。[服务端 API 契约](../../capsule-server/docs/api.md)列有请求和响应格式。首次下载只传目标提交。已有缓存时先检查完整对象，命中可直接复用；需要联网下载时，用已校验的旧 HEAD 作为 base，只发送一次请求。由服务端按祖先关系返回增量包或完整包。下载被拒时向调用方返回原错误，保留原缓存头。已验证提交通过 `refs/capsule-cache` 保留供历史读取。
+同步要求服务端支持 API v3 的 `GET /api/capsules/:name/bundle?commit=…&base=…`，此接口从服务端提交 `7a67b51` 起支持增量基线。[服务端 API 契约](../../capsule-server/docs/api.md)列有请求和响应格式。首次下载只传目标提交。已有缓存时用已校验的旧 HEAD 作为 base。服务端按祖先关系返回增量包或完整包。服务端重建历史后，客户端可直接接收新历史的完整包，原有提交仍由 `refs/capsule-cache` 保留。
+
+仅当服务端返回 `409 MEDIA_SYNC_REQUIRED` 时，客户端保留目标提交和基线，追加 `media=1` 请求带媒体引用的版本包。其他拒绝原样返回并保留原缓存头。新客户端可直接同步旧服务端的普通版本包，旧客户端遇到云媒体胶囊需先升级。带媒体引用的提交在本机由 `refs/capsule-media` 标记。
+
+同步结果含 `originals` 时，在该目录使用完整原件。Git 工作树 `repository` 保留提交内的引用。首次从旧版缓存迁移时，客户端在切换提交前暂存同路径的候选原件。只有长度、Git blob 摘要和 SHA-256 都与新提交的引用匹配时才复用本机文件。新增或变更的媒体经授权原件接口下载并核验，再与普通文件一起发布。原件目录内有本机改动时停止更新，下载或登记失败时恢复之前的目录和提交。代码胶囊按提交保留原件，运行和注册会核对所选版本并把原件复制到独立工作目录。
 
 下载包广告头必须指向目标提交；已有库先验证bundle前置对象，再导入，Git完整性检查覆盖树和blob。写入Git属性前核对仓库、.git及属性路径不是符号链接，并核对实际工作树。脏工作树、忽略的本机文件、损坏对象，以及偏离本次服务端提交且未登记的本地HEAD均停止同步，保留本机内容。
 
@@ -51,12 +55,13 @@ src/operations/admin.mjs维护员工登录设置、兼容凭据、cap三档权�
 
 锁身份包含PID与唯一token，释放时核对身份及文件inode。空锁、非法结构、已退出owner和被替换的锁分别给出CACHE_LOCK_INVALID、CACHE_LOCK_STALE或CACHE_LOCK_CHANGED诊断，保留现场。PID退出不能证明孤儿Git已停，不能仅凭文件年龄或PID不存在自动删锁；先核对所有使用同一缓存的进程和本机改动，再决定处理。
 
-src/cache/snapshot.mjs在同一缓存锁下核对路径、干净工作树、所选元数据和提交，再克隆独立快照；克隆完成后释放缓存锁，之后的checkout和执行不依赖共享HEAD仍停在该提交。Skill注册按cap/commit另加发布锁，锁序为注册版本锁→缓存锁，不反向嵌套。缓存布局不变：
+src/cache/snapshot.mjs在同一缓存锁下核对路径、干净工作树、所选元数据和提交，再克隆独立快照。克隆完成后释放缓存锁，之后的checkout和执行不依赖共享HEAD仍停在该提交。Skill注册按cap/commit另加发布锁，锁序为注册版本锁→缓存锁，不反向嵌套。
 
 | 本机位置（相对CAPSULE_CLIENT_HOME） | 职责 |
 | --- | --- |
 | client.sqlite | 版本元数据、缓存头、Skill登记与运行记录 |
 | cache/服务端与cap身份哈希/repository | 共享Git对象及受管工作树 |
+| cache/服务端与cap身份哈希/originals | 云媒体版本的完整原件目录，代码胶囊使用 originals-提交号 |
 | skills/身份哈希/versions/commit/snapshot、work | 注册版本快照和可安装依赖的工作副本 |
 | skills/身份哈希/state | 跨版本CLI/UI共享的本机持久状态 |
 | runs/运行ID/work | 单次run的独立工作副本；临时snapshot在准备/执行结束后移除 |

@@ -2,6 +2,13 @@ import { capsuleName, entryPath } from "../system/paths.mjs";
 import { checkedReadPage } from "../../web/read-record.mjs";
 
 const TEXT_BYTES = 1024 * 1024;
+const bodyEntries = { markdown: "README.md", code: "SKILL.md", files: "说明.md", database: "说明.md" };
+
+export function detailsEntry({ name, kind }) {
+  if (kind === "text") return name;
+  return Object.hasOwn(bodyEntries, kind) ? bodyEntries[kind] : undefined;
+}
+
 const invalid = (message) => Object.assign(new Error(message), { status: 400, code: "BAD_REQUEST" });
 const invalidResponse = () => Object.assign(new Error("正文分页响应缺少一致的提交号，未作为全文载入"), { status: 502, code: "INVALID_RESPONSE" });
 const tooLarge = (message) => Object.assign(new Error(message), { status: 413, code: "TEXT_TOO_LARGE" });

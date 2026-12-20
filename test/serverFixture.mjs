@@ -17,7 +17,7 @@ export const missingServer = existsSync(applicationPath)
   ? false
   : "缺少服务端源码，请设置 CAPSULE_SERVER_ROOT 执行跨项目集成检查";
 
-export async function serverFixture(t, { token = "integration-only-token", office } = {}) {
+export async function serverFixture(t, { token = "integration-only-token", office, mediaStore } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "capsule-contract-v3-"));
   const clientHome = join(directory, "client");
   const { createApplication } = await import(pathToFileURL(applicationPath).href);
@@ -26,6 +26,7 @@ export async function serverFixture(t, { token = "integration-only-token", offic
     host: "127.0.0.1",
     port: 0,
     token,
+    mediaStore,
     ...(office ? { office } : {}),
   });
   t.after(async () => {

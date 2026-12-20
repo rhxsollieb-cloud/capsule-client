@@ -8,6 +8,7 @@ import { ApiClient } from "../src/api/client.mjs";
 import { findCachedVersion } from "../src/cache/metadata.mjs";
 import { cacheDirectory, synchronize } from "../src/cache/sync.mjs";
 import { runCapsule } from "../src/runtime/run.mjs";
+import { prepareSkillWorkspace, verifySkillWorkspace } from "../src/skills/workspace.mjs";
 import { git } from "../src/system/process.mjs";
 import { repositoryFixture } from "./fixture.mjs";
 
@@ -36,6 +37,13 @@ async function fixture(t) {
     const query = Object.fromEntries(searchParams);
     calls.push({ pathname, method: init.method, query });
     if (pathname === path) return Response.json(record);
+    if (pathname === path + "/content") {
+      assert.equal(query.entry, "assets/sample.wav");
+      assert.equal(init.headers.get("If-Match"), '"' + oid + '"');
+      return new Response(bytes, { headers: {
+        ETag: '"' + oid + '"', "X-Capsule-Commit": record.commit, "Content-Length": String(bytes.length),
+      } });
+    }
     if (pathname !== path + "/bundle") return Response.json({ error: "unexpected request" }, { status: 404 });
     if (state.cloud && query.media !== "1")
       return Response.json({ error: "cloud media", code: state.code }, { status: state.status });
@@ -86,13 +94,30 @@ test("显式 lazy-v1 的冷启动和增量同步只下载精确代码包，运�
   }
 });
 
-test("正文中的声明无效，未声明云附件的首次同步不发布缓存", async t => {
-  const { api, record, cloud, transfers } = await fixture(t);
-  const commit = await cloud("");
-  await assert.rejects(synchronize(api, record.name), { code: "MEDIA_SYNC_REQUIRED", status: 409 });
-  assert.deepEqual(transfers(), [{ commit }, { commit, media: "1" }]);
-  assert.equal(existsSync(join(cacheDirectory(api.config, record.name), "repository")), false);
-  assert.equal(await findCachedVersion(api.config, record.name, commit), null);
+test("正文声明无效，完整与按需版本间切换时运行和历史工作区各自保持原件或引用", async t => {
+  const { api, record, calls, cloud } = await fixture(t);
+  const full = await cloud("");
+  const complete = await synchronize(api, record.name);
+  assert.deepEqual(await readFile(join(complete.originals, "assets/sample.wav")), bytes);
+  const lazy = await cloud(declaration, full);
+  const deferred = await synchronize(api, record.name);
+  assert.equal(deferred.originals, undefined);
+  const previous = await prepareSkillWorkspace(api.config, complete);
+  assert.deepEqual(await readFile(join(previous.work, "assets/sample.wav")), bytes);
+  record.commit = full;
+  const result = await runCapsule(api, record.name);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), {
+    name: record.name, commit: full, reference: bytes.toString("base64"),
+  });
+  const workspace = await prepareSkillWorkspace(api.config, deferred);
+  assert.equal(workspace.commit, lazy);
+  assert.deepEqual(await readFile(join(workspace.work, "assets/sample.wav")), pointer);
+  await verifySkillWorkspace(workspace);
+  await writeFile(join(workspace.work, "assets/sample.wav"), bytes);
+  await assert.rejects(verifySkillWorkspace(workspace), /受管代码有修改/u);
+  assert.equal(calls.filter(call => call.pathname.endsWith("/content")).length, 1);
+  assert.equal(calls.filter(call => call.pathname.endsWith("/bundle")).length, 4);
 });
 
 test("同步原样解析 SKILL.md，前导空行不能被 Git 输出处理吞掉", async t => {
@@ -123,7 +148,7 @@ test("拒绝未支持的声明后重复运行仍须拒绝，不会因本机已�
   }
 });
 
-test("云附件包不匹配服务端提交时拒绝，非 code、其他冲突与权限错误不切换协议", async t => {
+test("云附件包不匹配服务端提交时拒绝，未知类型、其他冲突与权限错误不切换协议", async t => {
   const { api, record, calls, state, cloud, transfers } = await fixture(t);
   await cloud(declaration);
   const commit = "f".repeat(40);
@@ -131,7 +156,7 @@ test("云附件包不匹配服务端提交时拒绝，非 code、其他冲突与
   await assert.rejects(synchronize(api, record.name), /精确提交|指定.*提交/u);
   assert.deepEqual(transfers(), [{ commit }, { commit, media: "1" }]);
   for (const [kind, status, code] of [
-    ["files", 409, "MEDIA_SYNC_REQUIRED"], ["code", 409, "VERSION_CONFLICT"], ["code", 403, "MEDIA_SYNC_REQUIRED"],
+    ["unknown", 409, "MEDIA_SYNC_REQUIRED"], ["code", 409, "VERSION_CONFLICT"], ["code", 403, "MEDIA_SYNC_REQUIRED"],
   ]) {
     calls.length = 0;
     record.kind = kind;

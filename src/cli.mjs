@@ -3,6 +3,9 @@ import manifest from "../package.json" with { type: "json" };
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ApiClient } from "./api/client.mjs";
+import { createScopedClient } from "./api/scope.mjs";
+import { splitScope, requireScopedCommand } from "./commands/scope.mjs";
+import { extensionCommand } from "./commands/extensions.mjs";
 import { assertNodeVersion } from "./config.mjs";
 import { configuredConnection } from "./operations/auth.mjs";
 import { renewProjectLogin } from "./connection/project-login.mjs";
@@ -17,25 +20,42 @@ export { readSkillContent } from "./skills/remote.mjs";
 export { readSkillAsset } from "./skills/assets.mjs";
 
 export async function main(argv = process.argv.slice(2), env = process.env, io = process) {
-  let config;
+  let config, development;
   let args;
   const separator = argv.indexOf("--");
   const cliArgs = separator < 0 ? argv : argv.slice(0, separator);
   const jsonErrors = cliArgs.includes("--json-errors") || cliArgs.includes("--json-errors=true");
   try {
     assertNodeVersion();
+    const request = splitScope(argv, env);
+    argv = request.argv;
+    const { scope, mode } = request;
     if (argv.length === 1 && ["--version", "-v"].includes(argv[0])) {
       io.stdout.write(manifest.version + "\n");
       return 0;
     }
-    args = parseArguments(argv);
-    if (args.command === "help") { io.stdout.write(help(args.topic, { json: args.helpJson })); return 0; }
+    args = (scope && argv[0] !== "help" && extensionCommand(argv)) || parseArguments(argv, { scoped: Boolean(scope) });
+    if (args.command === "help") { io.stdout.write(help(args.topic, { json: args.helpJson, scope, mode })); return 0; }
+    const extension = args.command === "scope-extension";
+    const definition = extension ? undefined : commandDefinition(args.command);
+    if ((scope || (mode === "local" && args.command !== "dev")) && definition) requireScopedCommand(definition, { local: !scope });
     await prepareOutput(args.output);
-    if (!commandDefinition(args.command).offline) {
-      config = configuredConnection(env);
-      if (!["paths", "doctor", "health"].includes(args.command)) config = await renewProjectLogin(config, env);
+    let api;
+    if (!definition?.offline) {
+      if (mode === "local") {
+        const { openDevelopment } = await import("./skills/development.mjs");
+        development = await openDevelopment(env, { foreground: args.command === "dev" });
+        config = development.config;
+      } else {
+        config = configuredConnection(env);
+        if (scope || !["paths", "doctor", "health"].includes(args.command)) config = await renewProjectLogin(config, env);
+      }
+      api = scope ? await createScopedClient(config, scope, fetch, env.CAPSULE_SCOPE_INCARNATION) : new ApiClient(config);
+      if (env.CAPSULE_SCOPE_INCARNATION !== undefined && api.scope?.incarnation !== env.CAPSULE_SCOPE_INCARNATION)
+        throw Object.assign(new Error("运行中的 Skill 作用域已改变，已停止操作"), { code: "SCOPE_CHANGED" });
     }
-    const result = await dispatch(args, config ? new ApiClient(config) : undefined, { stdin: io.stdin || process.stdin, stderr: io.stderr || process.stderr, env });
+    const context = { stdin: io.stdin || process.stdin, stderr: io.stderr || process.stderr, env };
+    const result = await dispatch(args, api, context);
     await printResult(result, args, io);
     if (args.command === "run") return result.exitCode || (result.logError ? 1 : 0);
     if (["import-batch", "put-batch"].includes(args.command) || args.command === "edit" && args.values.plan !== undefined) return result.exitCode || 0;
@@ -63,6 +83,8 @@ export async function main(argv = process.argv.slice(2), env = process.env, io =
     if (leaseToken) message = message.replaceAll(leaseToken, "[凭据已隐藏]");
     io.stderr.write(message + "\n");
     return 1;
+  } finally {
+    await development?.close();
   }
 }
 

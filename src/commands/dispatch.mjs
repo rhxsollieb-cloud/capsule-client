@@ -1,5 +1,7 @@
+import { requireScopedCommand } from "./scope.mjs";
+import { scopedDispatch } from "../skills/extensions.mjs";
 import { commandDefinition, leaseWriteCommands } from "./catalog.mjs";
-import { readScope, scopedApi } from "../api/scope.mjs";
+import { createScopedClient } from "../api/scope.mjs";
 import { capsuleCommand } from "./capsules.mjs";
 import { dataCommand } from "./data.mjs";
 import { detailsCommand } from "./details.mjs";
@@ -26,9 +28,13 @@ import { importCommand } from "./import.mjs";
 import { importBatchCommand } from "./import-batch.mjs";
 
 import { putBatchCommand } from "./put-batch.mjs";
+import { refreshAfterWrite } from "./write-cache.mjs";
 
 const handlers = {
-  extensions: (api, args, context) => readScope(api, args.scope, context?.env?.CAPSULE_SCOPE_INCARNATION),
+  clientUpdate: async (_api, { values }) => {
+    const { updateClient } = await import("../system/client-update.mjs");
+    return updateClient({ checkOnly: values.check });
+  },
   putBatch: putBatchCommand,
   auth: authCommand,
   admin: adminCommand,
@@ -70,24 +76,43 @@ const handlers = {
 };
 
 export const handlerNames = Object.keys(handlers);
-// Only enable commands that do not use the outer Git cache, runtime or admin
-// routes. The identity lookup is always performed by the outer client.
-const internalCommands = new Set([
-  "list", "stat", "entries", "read", "get", "put", "put-batch", "history", "event", "events",
-  "ls", "where", "lease-status", "lease-acquire", "lease-renew", "lease-release",
-]);
-
 export async function dispatch(args, api, context) {
-  if (args.scope !== undefined && !["me", "extensions"].includes(args.command)) {
-    if (!internalCommands.has(args.command))
-      throw Object.assign(new Error(`内部库暂不支持命令 ${args.command}`), { code: "CLI_SCOPE_UNSUPPORTED" });
-    api = await scopedApi(api, args.scope, context?.env?.CAPSULE_SCOPE_INCARNATION);
+  if (args.mode && api && args.mode !== (api.config?.development ? "local" : "remote"))
+    throw new Error("命令与客户端的运行模式不匹配");
+  const extension = args.command === "scope-extension";
+  if (args.scope !== undefined) {
+    const definition = extension ? undefined : commandDefinition(args.command);
+    if (definition) requireScopedCommand(definition);
+    if (api?.scope && args.scope !== api.scope.name)
+      throw Object.assign(new Error("内部命令不可切换作用域"), { code: "SCOPE_CHANGED" });
+    if (!api?.scope && !definition?.offline)
+      api = await createScopedClient(api.config, args.scope, api.fetcher, context?.env?.CAPSULE_SCOPE_INCARNATION);
   }
+  if (extension) {
+    if (!api?.scope) throw new Error("请在命令前指定 --scope 宿主 Skill 名称");
+    const { executeExtension } = await import("./extensions.mjs");
+    return executeExtension(api, args, context || {});
+  }
+  if (api?.scope) {
+    requireScopedCommand(commandDefinition(args.command));
+    if (args.command === "me" || args.command === "whoami") {
+      const { principal } = await adminCommand(api.outer, args, context);
+      return { principal, permissions: api.scope.permissions };
+    }
+    return scopedDispatch(args, api, context, nativeDispatch);
+  }
+  return nativeDispatch(args, api, context);
+}
+
+async function nativeDispatch(args, api, context) {
+  const reader = api;
   if (leaseWriteCommands.has(args.command)) {
     const readOnly = args.command === "office-open" && args.values.mode === "view" ||
       args.command === "edit" && (args.values["dry-run"] || args.values.prepare !== undefined);
     if (!readOnly) api = leasedApi(api, args.values.lease || api.config?.leaseToken);
     args = { ...args, values: Object.fromEntries(Object.entries(args.values).filter(([key]) => key !== "lease")) };
   }
-  return handlers[commandDefinition(args.command).handler](api, args, context);
+  const result = await handlers[commandDefinition(args.command).handler](api, args, context);
+  await refreshAfterWrite(reader, args, result, context?.stderr);
+  return result;
 }

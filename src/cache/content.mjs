@@ -52,13 +52,16 @@ function localResponse(response, bytes) {
   return new Response(bytes, { status: 200, headers });
 }
 
-export async function revalidatedContent(api, name, entry, { maxBytes = contentLimits.fileBytes, allowStreaming = false, signal, expectedToken } = {}) {
+export async function revalidatedContent(api, name, entry, { maxBytes = contentLimits.fileBytes, allowStreaming = false, signal, expectedToken, refreshOnly = false } = {}) {
   signal?.throwIfAborted();
   expectedToken = expectedContentToken(expectedToken);
   name = capsuleName(name);
   if (entry !== undefined) entry = entryPath(entry);
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > contentLimits.fileBytes) throw new Error("原件缓冲上限无效");
-  const cache = api.config?.home ? new ContentCache(api.config) : undefined;
+  // All scopes share the global LRU budget. Keys and locks include the
+  // verified host identity. Git checkouts keep their own scope-specific home.
+  const config = api.outer?.config ?? api.config;
+  const cache = config?.home ? new ContentCache(config) : undefined;
   const identity = cache?.identity(name, entry, api.scope);
   const read = async () => {
     signal?.throwIfAborted();
@@ -66,12 +69,15 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     const deadline = AbortSignal.timeout(30 * 60 * 1000);
     const transfer = signal ? AbortSignal.any([signal, deadline]) : deadline;
     let existing = await cache?.read(identity, maxBytes, { signal });
+    // An entry may have been evicted while the writer waited for this lock.
+    if (refreshOnly && !existing) return;
     if (cache && !existing && (entry === undefined || entry === "README.md")) {
       const alias = cache.identity(name, entry === undefined ? "README.md" : undefined, api.scope);
       existing = await cache.read(alias, maxBytes, { signal });
     }
-    // Git checkouts are outer-only and carry no host or incarnation.
-    if (!api.scope && cache && allowStreaming) {
+    // Scoped Git reuse requires a separate home bound by the scope client.
+    const ownCheckout = !api.scope || (api.outer && api.config.home !== api.outer.config.home);
+    if (ownCheckout && cache && allowStreaming) {
       const blob = await syncedBlob(api.config, name, entry, transfer);
       if (blob) {
         const head = await api.response(path, { method: "HEAD", signal: transfer });
@@ -100,6 +106,10 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
       if (size > maxBytes) { await response.body?.cancel(); throw tooLarge(); }
     }
     const etag = response.headers.get("ETag");
+    if (refreshOnly && !strongContentTag(etag)) {
+      await response.body?.cancel();
+      return cache.discard(identity, { signal });
+    }
     if (allowStreaming && (!cache || !strongContentTag(etag))) return { response, cacheHit: false, cached: false };
     const bytes = await boundedBytes(response, maxBytes, signal);
     if (size !== undefined && bytes.length !== size) throw Object.assign(new Error("原件传输长度与响应不符"), { status: 502, code: "INVALID_RESPONSE" });
@@ -107,5 +117,12 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     const cached = Boolean(cache && strongContentTag(etag) && await cache.publish(identity, bytes, etag, { signal }));
     return { response: localResponse(response, bytes), cacheHit: false, cached };
   };
-  return cache ? cache.entry(identity, read, { signal }) : read();
+  if (!refreshOnly) return cache ? cache.entry(identity, read, { signal }) : read();
+  return cache?.entry(identity, async () => {
+    try { await read(); }
+    catch (error) {
+      if (error.status !== 404 && error.code !== "CONTENT_TOO_LARGE") throw error;
+      await cache.discard(identity, { signal });
+    }
+  }, { signal });
 }

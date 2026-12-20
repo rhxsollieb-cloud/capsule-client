@@ -59,10 +59,10 @@ export async function saveCachedVersion(config, record, repository) {
 
 export async function findCachedHead(config, name) {
   return withClientDatabase(config.home, (database) => {
-    const row = database.prepare(`SELECT v.metadata, v.repository FROM cache_heads h JOIN cache_versions v
+    const row = database.prepare(`SELECT v.metadata, v.repository, v.commit_id FROM cache_heads h JOIN cache_versions v
       USING(server_url,name,commit_id) WHERE h.server_url=? AND h.name=?`).get(config.serverUrl, name);
     if (!row) return null;
-    return { kind: JSON.parse(row.metadata).kind, repository: row.repository };
+    return { kind: JSON.parse(row.metadata).kind, repository: row.repository, commit: row.commit_id };
   });
 }
 

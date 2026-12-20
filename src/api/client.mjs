@@ -20,6 +20,7 @@ export class ApiClient {
     this.config = config;
     this.fetcher = fetcher;
   }
+  get scope() { return this.config.scope; }
   path(name, operation = "", query = {}) {
     const suffix = operation ? "/" + operation : "";
     return this.query(`/api/capsules/${encodeURIComponent(name)}${suffix}`, query);
@@ -32,7 +33,7 @@ export class ApiClient {
   }
   async response(path, init = {}, { allowNotModified = false } = {}) {
     const headers = new Headers(init.headers);
-    const url = requestTarget(this.config.serverUrl, path);
+    const url = requestTarget(this.config.development?.url || this.config.serverUrl, path);
     const method = (init.method || "GET").toUpperCase();
     authorizeRequest(url, method, headers, { token: this.config.token, leaseProof: this.leaseProof });
     if (this.scope) routeScope(this.scope, url, headers);

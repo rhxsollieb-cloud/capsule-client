@@ -1,6 +1,6 @@
 {
   "name": "capsule-client",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "description": "胶囊知识库客户端与本地运行入口",
@@ -14,7 +14,8 @@
     "start": "node src/cli.mjs",
     "build:web": "node scripts/build-web.mjs",
     "package:client": "node scripts/package-client.mjs",
-    "preui": "npm run build:web",
+    "preui": "node scripts/auto-update.mjs && npm run build:web",
+    "client:update": "node src/cli.mjs self-update",
     "ui": "node src/ui/main.mjs",
     "pretest": "npm run build:web",
     "test": "node scripts/test.mjs",
