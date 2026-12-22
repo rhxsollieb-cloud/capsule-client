@@ -4,6 +4,12 @@ export const group = {
   id: "system", title: "发现与诊断",
   commands: [
   {
+    name: "cache", arity: [0, 0], handler: "cache", offline: true,
+    options: { "limit-gb": integer(0, 1000000), "move-to": { ...text, nonempty: true },
+      "reset-location": flag, clear: flag, "dry-run": flag, revision: integer(1, Number.MAX_SAFE_INTEGER) },
+    help: "cache [--limit-gb 整数 | --move-to 绝对目录 | --reset-location | --clear] [--dry-run] [--revision 预览版本]\n管理本机可重新下载的原件缓存，默认 100 GB。0 清空并停用，--clear 保留上限。迁移需新目录或专用空目录，复制校验后切换。操作前可用 --dry-run 预览影响。",
+  },
+  {
     name: "client-updates", arity: [0, 0], handler: "clientNotices", options: { after: { ...text, nonempty: true } },
     help: "client-updates [--after 上次收到的完整提交号]\n读取知识库推送的客户端版本。指定 --after 时可等待约 20 秒，新发布会提前返回。此命令只读，安装仍用 self-update。",
   },

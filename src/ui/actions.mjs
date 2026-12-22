@@ -1,3 +1,4 @@
+import { cacheFields, manageCache } from "../cache/management.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { runCapsule } from "../runtime/run.mjs";
 import { synchronize } from "../cache/sync.mjs";
@@ -20,6 +21,7 @@ import { skillActionFields } from "./skill-delegation.mjs";
 const protectedActions = new Set(["save-details", "office-open", "office-save", "office-write", "table-write", "save", "edit", "update", "write", "delete", "revert", "convert-skill"]);
 
 const allowed = {
+  cache: cacheFields,
   health: [],
   overview: [],
   activity: ["name", "clientId"],
@@ -103,6 +105,10 @@ export async function performAction(api, input, { skills, lease, signal } = {}) 
   if (fields.includes("mountsToken") && (typeof value.mountsToken !== "string" || !value.mountsToken))
     throw uiError("请先读取清除预览取得挂载版本");
   const { action } = input;
+  if (action === "cache") {
+    if (api.scope) throw uiError("缓存设置仅在外层工作台提供", 403);
+    return manageCache(api.config, value);
+  }
   if (Object.hasOwn(skillActionFields, action)) {
     const method = action.slice("skill-".length);
     if (!skills || typeof skills[method] !== "function") throw uiError("本机skill管理服务尚未启动，请先启动客户端界面服务", 503);

@@ -31,6 +31,12 @@ import { putBatchCommand } from "./put-batch.mjs";
 import { refreshAfterWrite } from "./write-cache.mjs";
 
 const handlers = {
+  cache: async (_api, { values }, { env } = {}) => {
+    const { manageCache } = await import("../cache/management.mjs");
+    const { configuration } = await import("../config.mjs");
+    return manageCache(configuration(env), { limitGB: values["limit-gb"], moveTo: values["move-to"],
+      resetLocation: values["reset-location"], clear: values.clear, dryRun: values["dry-run"], revision: values.revision });
+  },
   clientNotices: async (api, { values }) => {
     const { clientNotices } = await import("../system/client-notices.mjs");
     return clientNotices()(api, { after: values.after, manual: true });

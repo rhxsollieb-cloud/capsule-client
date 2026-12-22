@@ -106,7 +106,7 @@ capsule organize --receipt RECEIPT
 | 版本与未知结果 | history/revert/event/events/sync，稳定HTTP错误码和未知结果提示 | 回撤形成新提交；超时、网络中断先核对回执，不自动换基线或重放 |
 | 缓存复用 | sync、run及Skill注册共享跨进程缓存锁 | 同提交与完整本地对象复用；新版本可增量下载，changed只表示checkout变化。默认等锁30秒，CACHE_BUSY及异常锁见[缓存架构](architecture.md#同步与运行) |
 | CLI 写后刷新 | 成功提交后自动刷新本机已有缓存 | 原件按受影响入口重验，Git 按胶囊同步。局部失败保留提交回执并提示 `cacheWarnings`，导出文件保持原样。见[写入后刷新](content-cache.md#cli-写入后刷新) |
-| 小原件复用 | get、preview 及工作台原件按 ETag 重验，内部库按宿主与身份隔离 | 每次重验当前权限。单文件最多 16 MiB，已登记磁盘缓存共用 512 MiB、2048 条上限。Range 和大媒体不整包预取，见[流量说明](content-cache.md) |
+| 小原件复用 | get、preview 及工作台原件按 ETag 重验，内部库按宿主与身份隔离 | 每次重验当前权限。单文件最多 16 MiB，已登记磁盘缓存默认共用 100 GB，CLI 用 `cache`、工作台用「原件缓存管理」调节上限或迁移位置。Range 和大媒体不整包预取，见[流量说明](content-cache.md) |
 | 渐进读取 | read/details行范围，read及正文型details的around/anchor定位，list/entries/query分页，fields/raw/max-chars/out | 大于1MiB的UTF-8原文按完整行有界读取，JSON预算可能提前分页；核对token与nextLine，单行过大明确413，不把摘录当完整正文 |
 | 范围查询 | overview/where/search，以及单cap query | 搜索直接读取实际内容/元数据详述，不增加cap内部索引。候选游标与命中数分开 |
 | 精确文字修改 | edit 单处、edit --prepare/--plan 多处 | 预演报告匹配数量，应用时校验原版本并逐 cap 保存，回执记录各项结果 |

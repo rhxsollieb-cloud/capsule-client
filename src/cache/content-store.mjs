@@ -4,9 +4,12 @@ import { join } from "node:path";
 import { withClientDatabase } from "../storage/database.mjs";
 import { withCacheLock } from "./lock.mjs";
 
-export const contentLimits = Object.freeze({ fileBytes: 16 * 1024 * 1024, totalBytes: 512 * 1024 * 1024, entries: 2048 });
+import { budget, contentLimits, diskSpace, initializeBudget, trim } from "./content-budget.mjs";
+import { cacheFiles, directoryStamp, invalidCache as invalid } from "./content-location.mjs";
+import { fingerprint, hotContent } from "./content-hot.mjs";
+
+export { contentLimits };
 export const strongContentTag = (value) => typeof value === "string" && /^"[a-f0-9]{40}(?:[a-f0-9]{24})?"$/.test(value);
-const invalid = () => Object.assign(new Error("原件缓存路径或登记无效，请核对本机缓存"), { code: "CONTENT_CACHE_INVALID", status: 409 });
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export function matchesContentTag(bytes, etag) {
   if (!strongContentTag(etag)) return false;
@@ -34,7 +37,9 @@ export class ContentCache {
   constructor(config, limits = contentLimits) {
     if (!Object.values(limits).every((value) => Number.isSafeInteger(value) && value > 0) || limits.fileBytes > limits.totalBytes) throw invalid();
     this.config = config; this.limits = limits;
+    this.hot = hotContent(config);
     this.root = join(config.home, "content-cache");
+    this.moving = join(this.root, "moving.lock");
     this.files = join(this.root, "files");
   }
   identity(name, entry, scope) {
@@ -44,23 +49,54 @@ export class ContentCache {
     const key = hash(JSON.stringify([...origin, name, entry ?? null]));
     return { key, name, entry: entry ?? "", file: key + ".bin" };
   }
-  async prepare() { directory(this.root); directory(this.files); directory(join(this.root, "locks")); }
+  async prepare() { directory(this.root); directory(join(this.root, "files")); directory(join(this.root, "locks")); }
   async entry(identity, operation, { signal } = {}) {
     await this.prepare();
     return withCacheLock(join(this.root, "locks", identity.key + ".lock"), operation, { signal });
   }
-  async index(operation, { signal } = {}) {
+  async exclusive(operation, { signal } = {}) {
     await this.prepare();
-    return withCacheLock(join(this.root, "index.lock"), () => withClientDatabase(this.config.home, (database) => { schema(database); this.recoverFiles(database); return operation(database); }), { signal });
+    return withCacheLock(join(this.root, "index.lock"), operation, { signal });
+  }
+  // Only call inside exclusive(). Read the current location under the stable
+  // lock, including for instances created before a cross-process migration.
+  database(operation) {
+    return withClientDatabase(this.config.home, database => {
+      schema(database);
+      initializeBudget(database);
+      const policy = budget(database);
+      this.files = cacheFiles(this.root, policy);
+      const stamp = directoryStamp(this.files);
+      if (policy.stamp !== stamp) this.recoverFiles(database);
+      const result = operation(database);
+      const next = directoryStamp(this.files);
+      if (next !== policy.stamp) database.prepare("UPDATE content_budget SET stamp=?").run(next);
+      return result;
+    });
+  }
+  index(operation, { signal, fallback } = {}) {
+    if (existsSync(this.moving)) return Promise.resolve(fallback);
+    return this.exclusive(() => this.database(operation), { signal }).catch(error => {
+      if (error.code === "CACHE_OFFLINE") return fallback;
+      throw error;
+    });
   }
   recoverFiles(database) {
-    const registered = new Set(database.prepare("SELECT * FROM content_cache").all().map((row) => { this.path(row); return row.file; }));
+    const registered = new Set();
+    for (const row of database.prepare("SELECT * FROM content_cache").iterate()) {
+      this.path(row);
+      registered.add(row.file);
+    }
     for (const entry of readdirSync(this.files, { withFileTypes: true })) {
       if (!entry.isFile() || entry.isSymbolicLink()) throw invalid();
       if (/^[a-f0-9]{64}\.bin$/.test(entry.name)) {
-        if (!registered.has(entry.name)) unlinkSync(join(this.files, entry.name));
+        if (!registered.delete(entry.name)) unlinkSync(join(this.files, entry.name));
       } else if (/^\.pending-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(entry.name)) unlinkSync(join(this.files, entry.name));
       else throw invalid();
+    }
+    if (registered.size) {
+      const drop = database.prepare("DELETE FROM content_cache WHERE cache_key=?");
+      for (const file of registered) drop.run(file.slice(0, -4));
     }
   }
   path(row) {
@@ -70,6 +106,7 @@ export class ContentCache {
   }
   remove(row) {
     const file = this.path(row);
+    this.hot.delete(file);
     try {
       const info = lstatSync(file);
       if (!info.isFile() || info.isSymbolicLink()) throw invalid();
@@ -77,12 +114,12 @@ export class ContentCache {
     } catch (error) { if (error.code !== "ENOENT") throw error; }
   }
   async entries(name, { signal, scope } = {}) {
-    if (!existsSync(this.files)) return [];
+    if (!existsSync(this.root)) return [];
     return this.index((database) => database.prepare(
       "SELECT cache_key, entry FROM content_cache WHERE server_url=? AND name=?",
     ).all(this.config.serverUrl, name)
       .filter(row => row.cache_key === this.identity(name, row.entry || undefined, scope).key)
-      .map(({ entry }) => entry || undefined), { signal });
+      .map(({ entry }) => entry || undefined), { signal, fallback: [] });
   }
   // Called under the entry lock. Never remove a file supplied by a caller.
   async discard(identity, { signal } = {}) {
@@ -101,16 +138,20 @@ export class ContentCache {
       const file = this.path(row);
       if (row.server_url !== this.config.serverUrl || row.name !== identity.name || row.entry !== identity.entry) throw invalid();
       if (row.size > maximum) return undefined;
-      let bytes;
+      let bytes, stamp;
       try {
-        const info = lstatSync(file);
+        const info = lstatSync(file, { bigint: true });
+        stamp = fingerprint(info);
         if (!info.isFile() || info.isSymbolicLink()) throw invalid();
-        if (info.size === row.size) {
+        const hot = this.hot.get(file);
+        if (hot?.stamp === stamp && hot.digest === row.sha256 && hot.etag === row.etag) {
+          bytes = Buffer.from(hot.bytes);
+        } else if (info.size === BigInt(row.size)) {
           const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
           try {
-            const actual = fstatSync(fd);
+            const actual = fstatSync(fd, { bigint: true });
             if (!actual.isFile() || actual.dev !== info.dev || actual.ino !== info.ino) throw invalid();
-            if (actual.size === row.size) {
+            if (actual.size === BigInt(row.size)) {
               const bounded = Buffer.alloc(row.size + 1);
               let offset = 0, count;
               while (offset < bounded.length && (count = readSync(fd, bounded, offset, bounded.length - offset, null))) offset += count;
@@ -123,6 +164,8 @@ export class ContentCache {
         this.remove(row); database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(identity.key);
         return undefined;
       }
+      if (bytes.length <= this.hot.maxEntrySize && this.hot.peek(file)?.stamp !== stamp)
+        this.hot.set(file, { stamp, digest: row.sha256, etag: row.etag, bytes: Buffer.from(bytes) });
       database.prepare("UPDATE content_cache SET last_used=? WHERE cache_key=?").run(tick(database), identity.key);
       return { bytes, etag: row.etag };
     }, { signal });
@@ -132,6 +175,10 @@ export class ContentCache {
     if (!Buffer.isBuffer(bytes) || bytes.length > this.limits.fileBytes || !strongContentTag(etag)) return false;
     if (!matchesContentTag(bytes, etag)) throw Object.assign(new Error("原件字节与服务端ETag不符，缓存未发布"), { status: 502, code: "CONTENT_INTEGRITY" });
     return this.index((database) => {
+      const totalBytes = this.limits === contentLimits ? budget(database).max_bytes : this.limits.totalBytes;
+      if (!totalBytes || bytes.length > totalBytes) return false;
+      const { freeBytes, reserveBytes } = diskSpace(this.files);
+      if (bytes.length + reserveBytes > freeBytes) return false;
       const destination = join(this.files, identity.file), temporary = join(this.files, ".pending-" + randomUUID());
       if (existsSync(destination)) {
         const info = lstatSync(destination);
@@ -142,13 +189,9 @@ export class ContentCache {
         fd = openSync(temporary, "wx", 0o600); writeFileSync(fd, bytes); fsyncSync(fd); closeSync(fd); fd = undefined;
         database.exec("BEGIN IMMEDIATE");
         try {
-          const rows = database.prepare("SELECT * FROM content_cache WHERE cache_key<>? ORDER BY last_used,rowid").all(identity.key);
-          let total = rows.reduce((sum, row) => sum + row.size, bytes.length), count = rows.length + 1;
-          for (const row of rows) {
-            if (total <= this.limits.totalBytes && count <= this.limits.entries) break;
-            this.remove(row); database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(row.cache_key);
-            total -= row.size; count--;
-          }
+          trim(database, { totalBytes, entries: this.limits.entries, replaceKey: identity.key,
+            incoming: bytes.length, remove: row => this.remove(row) });
+          this.hot.delete(destination);
           renameSync(temporary, destination);
           database.prepare(`INSERT INTO content_cache VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
             etag=excluded.etag,size=excluded.size,sha256=excluded.sha256,file=excluded.file,last_used=excluded.last_used`)
@@ -157,6 +200,6 @@ export class ContentCache {
         } catch (error) { database.exec("ROLLBACK"); throw error; }
       } finally { if (fd !== undefined) closeSync(fd); if (existsSync(temporary)) unlinkSync(temporary); }
       return true;
-    }, { signal });
+    }, { signal, fallback: false });
   }
 }

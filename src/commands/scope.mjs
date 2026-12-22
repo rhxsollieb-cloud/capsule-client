@@ -4,7 +4,7 @@ const inheritedGroups = new Set(["capsules", "content", "database", "mounts", "v
 const inheritedCommands = new Set(["run", "journal-replay", "convert-skill", "office-write", "me", "whoami"]);
 
 export function supportsScope(command) {
-  if (["self-update", "client-updates"].includes(command.name)) return false;
+  if (["self-update", "client-updates", "cache"].includes(command.name)) return false;
   return inheritedGroups.has(command.group) || inheritedCommands.has(command.name);
 }
 
