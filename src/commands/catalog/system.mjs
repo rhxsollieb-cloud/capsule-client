@@ -4,6 +4,10 @@ export const group = {
   id: "system", title: "发现与诊断",
   commands: [
   {
+    name: "client-updates", arity: [0, 0], handler: "clientNotices", options: { after: { ...text, nonempty: true } },
+    help: "client-updates [--after 上次收到的完整提交号]\n读取知识库推送的客户端版本。指定 --after 时可等待约 20 秒，新发布会提前返回。此命令只读，安装仍用 self-update。",
+  },
+  {
     name: "self-update", arity: [0, 0], handler: "clientUpdate", offline: true, options: { check: flag },
     help: "self-update [--check]\n检查或更新本机客户端。仅快进官方 Git 主分支，--check 只检查版本。运行中的工作台在下次启动时更新。",
   },

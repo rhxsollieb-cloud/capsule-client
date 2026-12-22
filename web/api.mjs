@@ -145,3 +145,12 @@ async function readPages(operation, name, entry, isCurrent, { signal, token } = 
 
 export function readText(name, entry, isCurrent, options) { return readPages("read", name, entry, isCurrent, options); }
 export function readDetails(name, isCurrent, options) { return readPages("details", name, undefined, isCurrent, options); }
+
+export async function clientUpdateStatus({ after, manual, signal } = {}) {
+  const query = new URLSearchParams();
+  if (after) query.set("after", after);
+  if (manual) query.set("check", "1");
+  return payload(await fetch("/ui/client-updates?" + query, {
+    cache: "no-store", headers: { "X-Capsule-Session": csrfToken }, signal,
+  }));
+}

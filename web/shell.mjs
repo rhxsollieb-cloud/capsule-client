@@ -4,8 +4,8 @@ import { NavigationResize } from "./navigation-resize.mjs";
 import { bindTreeRefresh, TreeFilter, treeViewItems } from "./tree-toolbar.mjs";
 
 export class LibraryShell {
-  constructor({ tree, panel, dialogs, theme, onCreate, onReconnect, onConnection, onAdmin, onError, onLocate }) {
-    Object.assign(this, { tree, panel, dialogs, theme, onReconnect, onConnection, onAdmin });
+  constructor({ tree, panel, dialogs, theme, onCreate, onReconnect, onConnection, onAdmin, onError, onLocate, onCheckUpdates }) {
+    Object.assign(this, { tree, panel, dialogs, theme, onReconnect, onConnection, onAdmin, onCheckUpdates });
     this.menuButton = document.getElementById("library-menu");
     this.connection = document.getElementById("connection");
     this.badge = document.getElementById("event-badge");
@@ -78,6 +78,7 @@ export class LibraryShell {
       { label: "连接与登录", action: () => this.onConnection ? this.onConnection() : this.connectionInfo() },
       { label: "账户与管理", icon: "info", action: () => this.onAdmin?.() },
       { label: "深色模式", checked: this.theme.isDark(), action: () => this.theme.toggle() },
+      { label: "检查客户端更新", icon: "refresh", action: this.onCheckUpdates },
       { label: "使用说明", action: () => this.help() },
     ];
   }

@@ -9,6 +9,8 @@ Windows 使用 Node.js 24 与 Git for Windows，在 PowerShell 中运行同一�
 
 ## 安装与连接
 
+v0.4.0 起，在线工作台会提示官方主分支更新。知识库菜单可手动检查，CLI 使用 `capsule client-updates`。保存工作并重启工作台后，符合条件的 Git 安装可自动更新。详见[更新通知和安装方式](docs/team-onboarding.md#客户端自动更新)。
+
 首次升级到 v0.3.0 时，旧版用户需先[手动更新一次](docs/team-onboarding.md#手动更新-github-cli-版)。以后官方 HTTPS 仓库的 main 分支在启动前自动检查，ZIP 安装请下载新版发行包。
 
 推荐用 [GitHub CLI](https://cli.github.com/) 安装和更新。首次克隆公开仓库的默认 `main` 分支，启动 `npm run ui` 时自动检查并快进。可用 `capsule self-update --check` 查看已安装与远程提交。没有 GitHub CLI 时可下载[最新发行 ZIP](https://github.com/rhxsollieb-cloud/capsule-client/releases/latest)。完整步骤见[同事接入说明](docs/team-onboarding.md)。

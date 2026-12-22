@@ -31,6 +31,10 @@ import { putBatchCommand } from "./put-batch.mjs";
 import { refreshAfterWrite } from "./write-cache.mjs";
 
 const handlers = {
+  clientNotices: async (api, { values }) => {
+    const { clientNotices } = await import("../system/client-notices.mjs");
+    return clientNotices()(api, { after: values.after, manual: true });
+  },
   clientUpdate: async (_api, { values }) => {
     const { updateClient } = await import("../system/client-update.mjs");
     return updateClient({ checkOnly: values.check });

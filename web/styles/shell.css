@@ -41,3 +41,15 @@
   .library-header .icon-button, .library-filter { min-height: 30px; }
   .library-mark { width: 27px; height: 27px; flex-basis: 27px; }
 }
+.client-update {
+  flex: 0 0 auto;
+  padding: 7px 10px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: var(--selected);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+}
+.client-update:hover { text-decoration: underline; }

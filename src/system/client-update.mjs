@@ -169,3 +169,18 @@ export async function updateClient({ root = installation, checkOnly = false, aut
     }
   }, { timeoutMs: automatic ? 180000 : 0 });
 }
+
+// Read-only identity for comparing a notification. Never fetch a ref supplied
+// by the knowledge server, or treat a notification as permission to install.
+export async function installedClient(root = installation) {
+  if (!existsSync(join(root, ".git"))) {
+    const { archiveCommit } = await import("./archive-commit.mjs");
+    return { channel: "zip", current: /^[0-9a-f]{40}$/u.test(archiveCommit) ? archiveCommit : null };
+  }
+  const current = await git(root, ["rev-parse", "HEAD"]);
+  const source = await git(root, ["remote", "get-url", "origin"]).catch(() => "");
+  const branch = await git(root, ["branch", "--show-current"]);
+  const enabled = branch && (branch === "main" || branch === await optional(root, "config", "--local", "--get", "capsule.autoUpdateBranch"));
+  const channel = enabled && [origin, origin + ".git"].includes(source) ? "git" : "manual";
+  return { current, channel };
+}

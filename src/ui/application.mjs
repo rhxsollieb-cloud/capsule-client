@@ -16,6 +16,7 @@ import { authRoute } from "./auth.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { ownerProof } from "../skills/peer-session.mjs";
 import { checkDelegationRoute, skillActor } from "./skill-delegation.mjs";
+import { clientNotices } from "../system/client-notices.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
 
 export function createUiApplication({
@@ -26,6 +27,7 @@ export function createUiApplication({
   maxUploadBytes = 8 * 1024 * 1024 * 1024,
   api = new ApiClient(config),
   skills = new SkillManager(api),
+  notices = clientNotices(),
   authentication = new Authentication({ env: { CAPSULE_CONFIG_HOME: config?.connectionHome || config?.home }, config, fetcher: api.fetcher }),
 } = {}) {
   assertLoopback(host);
@@ -37,6 +39,7 @@ export function createUiApplication({
   let contentPolicy = officeContentPolicy(config);
   let changingIdentity = false;
   let activeRequests = 0;
+  let subscriptions = new AbortController();
   const beforeChange = async () => {
     const deadline = Date.now() + 2000;
     while (activeRequests && Date.now() < deadline) await delay(20);
@@ -44,6 +47,8 @@ export function createUiApplication({
     await skills.close();
   };
   const changed = () => {
+    subscriptions.abort();
+    subscriptions = new AbortController();
     config = authentication.config;
     api = authentication.api();
     skills = new SkillManager(api);
@@ -81,6 +86,19 @@ export function createUiApplication({
       if (["/ui/content", "/ui/archive", "/ui/office/recovery", "/ui/admin/backup-content"].includes(url.pathname)) {
         checkSession({ headers: { "x-capsule-session": request.headers["x-capsule-session"] || url.searchParams.get("session") } }, csrfToken);
         url.searchParams.delete("session");
+      }
+      // Long waits do not keep a session busy or block login/logout.
+      if (url.pathname === "/ui/client-updates") {
+        if (request.method !== "GET") throw uiError("版本通知只读", 405);
+        checkSession(request, csrfToken);
+        const reading = browserReadSignal(request, response, { timeoutMs: 35000 });
+        try {
+          const signal = AbortSignal.any([reading.signal, subscriptions.signal]);
+          const state = await notices(api, { after: url.searchParams.get("after") ?? undefined,
+            manual: url.searchParams.get("check") === "1", signal });
+          signal.throwIfAborted();
+          return json(response, 200, state);
+        } finally { reading.dispose(); }
       }
       if (url.pathname.startsWith("/ui/")) { activeRequests++; counted = true; }
       if (authRequest) return await authRoute(request, response, url, { authentication });
@@ -156,6 +174,7 @@ export function createUiApplication({
       return this;
     },
     async close() {
+      subscriptions.abort();
       try { await skills.close?.(); }
       finally {
         if (server.listening)

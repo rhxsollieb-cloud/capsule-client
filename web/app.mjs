@@ -1,4 +1,5 @@
 import { action, connectionStatus, initialize, isSessionFailure, readIdentity, rebindSessionUrls } from "./api.mjs";
+import { updateNotices } from "./client-updates.mjs";
 import { parseSkillLocation } from "./skill-location.mjs";
 import { fillIcons } from "./icons.mjs";
 import { KnowledgeTree } from "./tree.mjs";
@@ -198,13 +199,15 @@ async function locatePath(text) {
   if (workspace.cap?.name === name) workspace.skillView?.locate(key);
 }
 
-shell = new LibraryShell({ onLocate: locatePath, tree, panel, dialogs, theme, onCreate: create, onReconnect: connect,
+const updates = updateNotices({ dialogs, notify, hasDrafts, onError });
+shell = new LibraryShell({ onCheckUpdates: updates.check, onLocate: locatePath, tree, panel, dialogs, theme, onCreate: create, onReconnect: connect,
   onConnection: () => connection.open({ identity: lastPrincipal }), onAdmin: () => administration.open(), onError });
 window.addEventListener("beforeunload", (event) => {
   if (hasDrafts()) { event.preventDefault(); event.returnValue = ""; }
 });
 
 async function connectNow() {
+  updates.stop();
   authenticated = false;
   try {
     shell.setConnection(false, "连接中");
@@ -248,6 +251,7 @@ async function connectNow() {
       try { await tree.chooseFromOverview(await action("stat", { name: initial })); }
       catch (error) { onError(error); }
     }
+    updates.start();
     panel.startPolling({ enabled: () => authenticated });
   } catch (error) {
     shell.setConnection(false, "连接失败 · 点击重试");
