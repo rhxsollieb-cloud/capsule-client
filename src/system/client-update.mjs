@@ -62,7 +62,9 @@ async function prepareClient({ root, to, changed, stage }) {
   const options = { env: { ...gitEnv, GIT_INDEX_FILE: index } };
   const source = join(stage, "source");
   await git(root, ["read-tree", to], options);
-  await git(root, ["checkout-index", "--all", "--prefix=" + source + sep], options);
+  // checkout-index uses Git-style directory separators even on Windows.
+  const prefix = source.replaceAll(sep, "/") + "/";
+  await git(root, ["checkout-index", "--all", "--prefix=" + prefix], options);
   const pkg = JSON.parse(await readFile(join(source, "package.json"), "utf8"));
   if (pkg.name !== "capsule-client" || pkg.bin?.capsule !== "src/cli.mjs") throw new Error("客户端发布目录无效");
   const refresh = changed.some(file => ["package.json", "package-lock.json"].includes(file) || file.startsWith("vendor/"))

@@ -98,6 +98,28 @@ test("客户端只检查时不改工作树，默认快进按提交更新并保�
   assert.equal(prepared.length, 1);
 });
 
+test("真实更新在含中文和空格的路径检出临时源码并复用依赖", async t => {
+  const { root, run, write, commit, read } = await fixture(t);
+  await mkdir(join(root, "node_modules"));
+  await write("node_modules/marker", "本机依赖");
+  await write("package.json", JSON.stringify({ name: "capsule-client", bin: { capsule: "src/cli.mjs" } }));
+  await run("add", "package.json");
+  await commit("configure CLI");
+  await run("switch", "-c", "release");
+  await mkdir(join(root, "scripts"));
+  await write("scripts/build-web.mjs", 'import { access } from "node:fs/promises"; await access("node_modules/marker");\n');
+  await write("src/cli.mjs", 'console.log(JSON.stringify({ name: "capsule" }));\n');
+  await run("add", "scripts", "src");
+  await commit("release");
+  const latest = await run("rev-parse", "HEAD");
+  await run("switch", "main");
+
+  const result = await updateClient({ root, fetchMain: async () => latest, busy: async () => false });
+  assert.equal(result.state, "updated");
+  assert.equal(await run("rev-parse", "HEAD"), latest);
+  assert.equal(await read("node_modules/marker"), "本机依赖");
+});
+
 test("客户端离线或准备依赖失败时保留原提交、索引、工作树和本机资料", async t => {
   const { update, snapshot } = await fixture(t);
   const before = await snapshot();
