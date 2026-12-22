@@ -42,13 +42,14 @@ export function updateNotices({ dialogs, notify, hasDrafts, onError }) {
   function details(state) {
     if (dialogs.element.open) return;
     const available = state.state === "available";
-    const title = available ? "客户端有更新" : state.state === "current" ? "已是最新版本" : "无法识别本机版本";
+    const title = available ? "客户端有更新" : state.state === "current" ? "已是最新版本"
+      : state.state === "ahead" ? "本机已包含通知中的版本" : "无法识别本机版本";
     const { fields, actions, form } = dialogs.form(title);
     form.addEventListener("submit", event => event.preventDefault());
     fields.append(node("p", "property-note", "本机 " + (state.current?.slice(0, 12) || "未知") +
       "　·　官方主分支 " + state.latest.slice(0, 12)));
     if (hasDrafts()) fields.append(node("p", "error-message", "当前有未保存的内容，请先保存再退出工作台。"));
-    if (state.state !== "current") {
+    if (available || state.state === "unknown") {
       if (state.channel === "git") {
         fields.append(node("p", "", state.automatic
           ? "保存工作，在启动终端按 Ctrl+C 停止工作台，再运行 npm run ui。启动时会检查官方主分支并尝试更新。"

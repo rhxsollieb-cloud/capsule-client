@@ -182,5 +182,14 @@ export async function installedClient(root = installation) {
   const branch = await git(root, ["branch", "--show-current"]);
   const enabled = branch && (branch === "main" || branch === await optional(root, "config", "--local", "--get", "capsule.autoUpdateBranch"));
   const channel = enabled && [origin, origin + ".git"].includes(source) ? "git" : "manual";
-  return { current, channel };
+  // A newly updated clone can be ahead of the shared feed for one check
+  // interval. Only inspect objects already present in this local repository.
+  async function includes(revision) {
+    if (!/^[0-9a-f]{40}$/u.test(revision)) return false;
+    try {
+      await git(root, ["merge-base", "--is-ancestor", revision, current], { env: { ...gitEnv, GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "" } });
+      return true;
+    } catch { return false; }
+  }
+  return { current, channel, includes };
 }

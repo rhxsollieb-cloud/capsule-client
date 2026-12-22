@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { updateClient } from "../src/system/client-update.mjs";
+import { clientNotices } from "../src/system/client-notices.mjs";
+import { installedClient, updateClient } from "../src/system/client-update.mjs";
 import { git } from "../src/system/process.mjs";
 
 const official = "https://github.com/rhxsollieb-cloud/capsule-client.git";
@@ -229,4 +230,15 @@ test("依赖已准备但 Git 索引被占用时，快进失败会恢复原依赖
   await rm(lock);
   assert.deepEqual(await f.snapshot(), before);
   assert.equal(await f.read("node_modules/marker"), "原有依赖");
+});
+
+
+test("升级后共享通知仍在缓存旧提交时，不提示倒退或拉取其他来源", async t => {
+  const { root, from, to, update } = await fixture(t);
+  await update();
+  const read = clientNotices({ installed: () => installedClient(root), automatic: true });
+  const status = latest => read({ json: async () => ({ latest }) });
+  assert.equal((await status(from)).state, "ahead");
+  assert.equal((await status(to)).state, "current");
+  assert.equal((await status("e".repeat(40))).state, "available");
 });
