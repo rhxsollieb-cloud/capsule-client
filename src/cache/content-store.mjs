@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { withClientDatabase } from "../storage/database.mjs";
 import { withCacheLock } from "./lock.mjs";
 
-import { budget, contentLimits, diskSpace, initializeBudget, trim } from "./content-budget.mjs";
+import { budget, contentLimits, diskSpace, initializeBudget, relievePressure, trim } from "./content-budget.mjs";
 import { cacheFiles, directoryStamp, invalidCache as invalid } from "./content-location.mjs";
 import { fingerprint, hotContent } from "./content-hot.mjs";
 
@@ -178,7 +178,10 @@ export class ContentCache {
       const totalBytes = this.limits === contentLimits ? budget(database).max_bytes : this.limits.totalBytes;
       if (!totalBytes || bytes.length > totalBytes) return false;
       const { freeBytes, reserveBytes } = diskSpace(this.files);
-      if (bytes.length + reserveBytes > freeBytes) return false;
+      if (bytes.length + reserveBytes > freeBytes) {
+        relievePressure(database, { freeBytes, reserveBytes }, row => this.remove(row));
+        return false;
+      }
       const destination = join(this.files, identity.file), temporary = join(this.files, ".pending-" + randomUUID());
       if (existsSync(destination)) {
         const info = lstatSync(destination);

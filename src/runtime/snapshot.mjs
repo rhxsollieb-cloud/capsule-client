@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { git } from "../system/process.mjs";
 import { prepareWorkingCopy, validateCheckoutTree } from "../system/gitWorkingCopy.mjs";
 import { snapshotCachedVersion } from "../cache/snapshot.mjs";
-import { inspectOriginals, verifyBytes } from "../cache/media-sync.mjs";
+import { committedFiles, inspectOriginals, verifyBytes } from "../cache/media-sync.mjs";
 import { regularEntry } from "../system/paths.mjs";
 import { loadSkill, CLI_ENTRY } from "../skills/format.mjs";
 
@@ -17,7 +17,7 @@ async function inspectFiles(directory, root = false) {
   }
 }
 
-export async function prepareRun(config, synced, directory) {
+export async function prepareRun(config, synced, directory, { trackInputs = false } = {}) {
   const snapshot = join(directory, "snapshot");
   const work = join(directory, "work");
   const version = await snapshotCachedVersion(config, synced, snapshot);
@@ -30,8 +30,10 @@ export async function prepareRun(config, synced, directory) {
   if (await git(["rev-parse", "HEAD"], snapshot) !== version.commit)
     throw new Error("运行快照与缓存元数据提交不一致");
   await inspectFiles(snapshot, true);
+  let inputs;
   if (version.originals) {
     const { files } = await inspectOriginals(version.originals, snapshot, version.commit);
+    inputs = files;
     await mkdir(work);
     for (const [path, file] of files) {
       const target = join(work, path);
@@ -40,7 +42,9 @@ export async function prepareRun(config, synced, directory) {
       if (!await verifyBytes(target, file)) throw new Error("运行原件与已选择的提交不符");
     }
   } else {
+    if (trackInputs) inputs = await committedFiles(snapshot, version.commit);
     await cp(snapshot, work, {
+      mode: constants.COPYFILE_FICLONE,
       recursive: true,
       force: false,
       errorOnExist: true,
@@ -48,5 +52,5 @@ export async function prepareRun(config, synced, directory) {
     });
   }
   const { entry, ...skill } = await loadSkill(work);
-  return { entry, work, skill };
+  return { entry, work, skill, ...(trackInputs && { inputs }) };
 }

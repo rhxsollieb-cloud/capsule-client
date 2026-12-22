@@ -1,5 +1,5 @@
 import { button, kindLabels, node } from "./dom.mjs";
-import { cacheDialog } from "./cache.mjs";
+import { cacheDialog, runSpaceDialog } from "./cache.mjs";
 import { ActionMenu } from "./menu.mjs";
 import { NavigationResize } from "./navigation-resize.mjs";
 import { bindTreeRefresh, TreeFilter, treeViewItems } from "./tree-toolbar.mjs";
@@ -80,6 +80,7 @@ export class LibraryShell {
       { label: "账户与管理", icon: "info", action: () => this.onAdmin?.() },
       { label: "深色模式", checked: this.theme.isDark(), action: () => this.theme.toggle() },
       { label: "原件缓存管理", action: () => cacheDialog(this.dialogs) },
+      { label: "运行空间管理", action: () => runSpaceDialog(this.dialogs) },
       { label: "检查客户端更新", icon: "refresh", action: this.onCheckUpdates },
       { label: "使用说明", action: () => this.help() },
     ];

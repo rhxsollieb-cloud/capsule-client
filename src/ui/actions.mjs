@@ -22,6 +22,7 @@ const protectedActions = new Set(["save-details", "office-open", "office-save", 
 
 const allowed = {
   cache: cacheFields,
+  "run-space": ["apply"],
   health: [],
   overview: [],
   activity: ["name", "clientId"],
@@ -105,6 +106,11 @@ export async function performAction(api, input, { skills, lease, signal } = {}) 
   if (fields.includes("mountsToken") && (typeof value.mountsToken !== "string" || !value.mountsToken))
     throw uiError("请先读取清除预览取得挂载版本");
   const { action } = input;
+  if (action === "run-space") {
+    if (api.scope) throw uiError("运行空间仅在外层工作台提供", 403);
+    const { runSpace } = await import("../runtime/work-space.mjs");
+    return runSpace(api.config, value.apply);
+  }
   if (action === "cache") {
     if (api.scope) throw uiError("缓存设置仅在外层工作台提供", 403);
     return manageCache(api.config, value);

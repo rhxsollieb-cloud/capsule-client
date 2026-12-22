@@ -154,3 +154,23 @@ test("目标盘空间预检失败前不创建目录，迁移中的读取不等�
   });
   assert.deepEqual((await cache.read(id, 100)).bytes, data);
 });
+
+test("低空间仅回收足量冷原件，保留最近使用项和用户设定的配额", async t => {
+  const { cache, id, data, put, ui } = await fixture(t);
+  const { relievePressure } = await import("../src/cache/content-budget.mjs");
+  const cold = cache.identity("cold.bin");
+  await put();
+  await put(cold);
+  await cache.read(id, 100);
+  const policy = await ui();
+  assert.ok(policy.reserveBytes > 0 && policy.reserveBytes <= 10e9);
+  const trim = freeBytes => cache.index(db =>
+    relievePressure(db, { freeBytes, reserveBytes: 100 }, row => cache.remove(row)));
+  await trim(100);
+  assert.equal((await ui()).entries, 2);
+  await trim(100 - data.length);
+  assert.equal((await ui()).entries, 1);
+  assert.equal((await ui()).limitGB, 100);
+  assert.equal(await cache.read(cold, 100), undefined);
+  assert.deepEqual((await cache.read(id, 100)).bytes, data);
+});

@@ -4,6 +4,11 @@ export const group = {
   id: "system", title: "发现与诊断",
   commands: [
   {
+    name: "run-space", arity: [0, 0], handler: "runSpace", offline: true,
+    options: { apply: { ...text, nonempty: true } },
+    help: "run-space [--apply 预览标识]\n预览本机可回收的重复运行副本。仅处理与同一提交逐件匹配的旧成功副本，保留最新成功副本、日志和产出。确认时传入预览返回的 token。",
+  },
+  {
     name: "cache", arity: [0, 0], handler: "cache", offline: true,
     options: { "limit-gb": integer(0, 1000000), "move-to": { ...text, nonempty: true },
       "reset-location": flag, clear: flag, "dry-run": flag, revision: integer(1, Number.MAX_SAFE_INTEGER) },

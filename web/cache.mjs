@@ -67,7 +67,8 @@ export function cacheDialog(dialogs, request = action) {
     usage.textContent = state.limitBytes ? size(state.usedBytes) + " / " + size(state.limitBytes) : "缓存已停用";
     meter.max = state.limitBytes || 1;
     meter.value = state.usedBytes;
-    space.textContent = state.entries.toLocaleString("zh-CN") + " 个原件 · 磁盘可用 " + size(state.freeBytes);
+    space.textContent = state.entries.toLocaleString("zh-CN") + " 个原件 · 磁盘可用 " + size(state.freeBytes) + " · 预留 " + size(state.reserveBytes) +
+      (state.freeBytes <= state.reserveBytes ? "，空间紧张，已暂停新增缓存" : "");
     operation.querySelector('[value="reset"]').disabled = state.isDefault;
     if (state.isDefault && operation.value === "reset") operation.value = "limit";
     reset();
@@ -111,4 +112,36 @@ export function cacheDialog(dialogs, request = action) {
   });
   dialogs.show();
   return load();
+}
+
+export function runSpaceDialog(dialogs, request = action) {
+  const { fields, actions, error } = dialogs.form("运行空间管理");
+  const detail = node("p", "property-note cache-result", "先扫描本机外层运行目录，文件较多时可能需要几分钟。");
+  detail.setAttribute("role", "status");
+  fields.append(node("strong", "", "回收重复的运行副本"),
+    node("p", "property-note", "每个工具的每个提交保留最新成功副本。仅处理与原提交逐文件一致的旧成功副本。新增文件、修改、失败记录、运行输出和生产回执均保留。"),
+    node("p", "property-note", "请先关闭使用旧副本的程序。显示的是文件大小，磁盘实际释放量可能更小。"), detail);
+  let token;
+  const close = button("关闭", () => dialogs.element.close());
+  const scan = button("扫描并预览", async () => {
+    const apply = token;
+    token = undefined;
+    scan.disabled = true;
+    error.textContent = "";
+    detail.textContent = apply ? "正在复核并回收，请勿停止工作台…" : "正在核对运行记录、目录和原提交…";
+    try {
+      const result = await request("run-space", apply ? { apply } : {});
+      token = result.token;
+      detail.textContent = (apply ? "已回收 " : "可回收 ") + result.copies + " 个副本（" + size(result.bytes) +
+        "），跳过 " + result.skipped + " 个。磁盘可用 " + size(result.freeBytes) + "。";
+    } catch (cause) {
+      detail.textContent = "";
+      error.textContent = cause.message + " 请重新扫描。";
+    } finally {
+      scan.disabled = false;
+      scan.textContent = token ? "确认回收" : "重新扫描";
+    }
+  });
+  actions.replaceChildren(close, scan);
+  dialogs.show();
 }

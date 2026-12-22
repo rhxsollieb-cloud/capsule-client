@@ -122,6 +122,8 @@ guide读取随包说明；health、stat、search、activity等查询实际服务
 
 实际编辑使用独立的cap租约，浏览不占用，保存、结束编辑或离开立即释放；失联后20秒到期。Agent跨多条命令修改时使用lease-acquire/renew/release，以--lease或CAPSULE_LEASE_TOKEN携证明，仍须保留原正文token。完整用法、Office共享模式及异常磁盘锁处理见[并发说明](../capsule-server/docs/concurrency.md)。
 
+系统盘紧张时可在「原件缓存管理」将原件迁移到其他盘，在「运行空间管理」或用 `capsule run-space` 预览重复副本。新版只自动回收同一提交上一份没有修改和产出的新版成功副本。[查看范围与保留方法](docs/content-cache.md#运行空间管理)。
+
 重复同步复用本地完整提交，跨进程等待同一缓存锁；新版本可通过增量bundle减少旧历史和媒体的重复传输。changed表示本地checkout是否切换，不等于是否下载。缓存、注册Skill和独立运行副本各有生命周期；失败、锁异常和SQLite发布边界见[缓存架构](docs/architecture.md#同步与运行)。
 
 CLI get、Office预览和工作台小原件共用有界原件缓存，每次条件重验身份及ETag，未变字节不重复下载；大媒体继续流式Range读取。后台纯查询暂停、未变详述不重取，租约与保存确认继续运行。容量、回收和计数验证见[原件缓存与流量](docs/content-cache.md)。

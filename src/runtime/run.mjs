@@ -5,6 +5,7 @@ import { createScopedClient } from "../api/scope.mjs";
 import { synchronize } from "../cache/sync.mjs";
 import { execute } from "../system/process.mjs";
 import { prepareRun } from "./snapshot.mjs";
+import { retirePrevious } from "./work-space.mjs";
 import { saveRun } from "./logs.mjs";
 import { productionReceiptPath, publishProductionReceipt } from "./productionJournal.mjs";
 import { saveRemoteRun } from "./remoteLogs.mjs";
@@ -71,7 +72,8 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap, chi
   let result;
   let executionError;
   try {
-    const prepared = await prepareRun(api.config, synced, directory);
+    const trackInputs = process.env.CAPSULE_KEEP_RUN_WORK !== "1";
+    const prepared = await prepareRun(api.config, synced, directory, { trackInputs });
     const paths = skillPaths(api.config, synced.name);
     await mkdir(paths.state, { recursive: true });
     const environment = skillEnvironment({
@@ -95,6 +97,11 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap, chi
       env: environment,
     });
     result = { ...identity, ...execution };
+    if (!execution.exitCode && trackInputs) {
+      result.workPolicy = "verified-copy-v1";
+      try { await retirePrevious(runtime.config.home, result, prepared.inputs); }
+      catch (error) { result.workWarning = "未完成旧工作副本回收，请核对本机运行空间：" + error.message; }
+    }
     if (execution.exitCode && /ERR_MODULE_NOT_FOUND|MODULE_NOT_FOUND|ModuleNotFoundError|No module named|command not found|spawn .+ ENOENT/.test(execution.stderr))
       result.stderr += "\n[Capsule] skill缺少模块或本机工具。请按SKILL.md核对依赖和路径；客户端不会自动安装。\n";
   } catch (error) {

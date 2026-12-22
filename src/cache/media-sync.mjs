@@ -25,7 +25,7 @@ export function originalsPath(directory, kind, commit) {
   return join(directory, "originals-" + commit);
 }
 
-async function committedFiles(repository, commit) {
+export async function committedFiles(repository, commit) {
   const files = new Map();
   const listing = await git(["ls-tree", "-rlz", "--full-tree", commit], repository);
   for (const row of listing.split("\0").filter(Boolean)) {

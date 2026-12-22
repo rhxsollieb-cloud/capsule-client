@@ -1,0 +1,70 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { runCapsule } from "../src/runtime/run.mjs";
+import { withClientDatabase } from "../src/storage/database.mjs";
+import { performAction } from "../src/ui/actions.mjs";
+import { dispatch } from "../src/commands/dispatch.mjs";
+import { parseArguments } from "../src/commands/arguments.mjs";
+import { repositoryFixture } from "./fixture.mjs";
+
+const work = run => join(run.directory, "work");
+const records = home => withClientDatabase(home, db => db.prepare("SELECT count(*) AS n FROM runs").get().n);
+
+test("新运行只回收同一提交的上一份干净副本，保留新输出、旧回执、失败副本和全部记录", async t => {
+  const { api } = await repositoryFixture(t, `
+import { writeFileSync } from "node:fs";
+if (process.argv[2] === "write") writeFileSync("result.txt", "output");
+if (process.argv[2] === "fail") process.exitCode = 2;
+`);
+  const run = (...args) => runCapsule(api, "工具", args);
+  const first = await run();
+  await writeFile(join(first.directory, "production-receipt.json"), "{}");
+  const second = await run("write");
+  assert.equal(existsSync(work(first)), false);
+  assert.equal(await readFile(join(first.directory, "production-receipt.json"), "utf8"), "{}");
+  const failed = await run("fail");
+  const last = await run();
+  assert.equal(await readFile(join(work(second), "result.txt"), "utf8"), "output");
+  assert.equal(failed.exitCode, 2);
+  for (const item of [failed, last]) assert.ok(existsSync(join(work(item), "main.mjs")));
+  assert.equal(await records(api.config.home), 4);
+});
+
+test("历史副本通过 CLI 预览、工作台确认，复核拒绝新输出、外部链接和已改变的预览", async t => {
+  const { api, directory } = await repositoryFixture(t, "console.log(1);\n");
+  const env = { CAPSULE_CLIENT_HOME: api.config.home };
+  const cli = (...args) => dispatch(parseArguments(["run-space", ...args]), undefined, { env });
+  const run = () => runCapsule(api, "工具");
+  const old = await run();
+  await withClientDatabase(api.config.home, db => db.exec("UPDATE runs SET record_json='{}'"));
+  const latest = await run();
+  const preview = await cli();
+  assert.equal(preview.copies, 1);
+  assert.ok(preview.bytes > 0);
+  assert.ok(existsSync(work(old)));
+  const output = join(work(old), "new.txt");
+  await writeFile(output, "keep");
+  await assert.rejects(cli("--apply", preview.token), { code: "RUN_SPACE_CHANGED" });
+  assert.equal(await readFile(output, "utf8"), "keep");
+  await rm(output);
+  const outside = join(directory, "external");
+  await mkdir(outside);
+  await writeFile(join(outside, "keep"), "user");
+  const link = join(work(old), "node_modules");
+  await symlink(outside, link, "junction");
+  assert.equal((await cli()).copies, 0);
+  await rm(link);
+  const next = await cli();
+  assert.equal(next.copies, 1);
+  const applied = await performAction(api, { action: "run-space", apply: next.token });
+  assert.equal(applied.dryRun, false);
+  assert.equal(applied.bytes, next.bytes);
+  assert.equal(existsSync(work(old)), false);
+  assert.ok(existsSync(work(latest)));
+  assert.equal(await readFile(join(outside, "keep"), "utf8"), "user");
+  assert.equal(await records(api.config.home), 2);
+  assert.equal((await cli()).copies, 0);
+});

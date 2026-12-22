@@ -38,8 +38,31 @@ export function budget(db) {
 export function diskSpace(path) {
   const { bsize, bavail, blocks } = statfsSync(path);
   const freeBytes = Math.max(0, bsize * bavail);
-  const reserveBytes = Math.min(GB, Math.ceil(bsize * blocks * 0.05));
+  const reserveBytes = Math.min(10 * GB, Math.ceil(bsize * blocks * 0.10));
   return { freeBytes, reserveBytes };
+}
+
+// A full drive should not block ordinary network reads. Limit the work per
+// attempted write and never count logical bytes as actually freed space.
+export function relievePressure(db, { freeBytes, reserveBytes }, remove) {
+  if (freeBytes >= reserveBytes) return;
+  const rows = db.prepare("SELECT * FROM content_cache ORDER BY last_used,rowid LIMIT 64").all();
+  if (!rows.length) return;
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const drop = db.prepare("DELETE FROM content_cache WHERE cache_key=?");
+    let remaining = reserveBytes - freeBytes;
+    for (const row of rows) {
+      remove(row);
+      drop.run(row.cache_key);
+      remaining -= row.size;
+      if (remaining <= 0) break;
+    }
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 // Index traversal and memory are bounded by the evicted rows, not the full cache.

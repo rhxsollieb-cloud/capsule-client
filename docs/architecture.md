@@ -64,7 +64,7 @@ src/cache/snapshot.mjs在同一缓存锁下核对路径、干净工作树、所�
 | cache/服务端与cap身份哈希/originals | 云媒体版本的完整原件目录，代码胶囊使用 originals-提交号 |
 | skills/身份哈希/versions/commit/snapshot、work | 注册版本快照和可安装依赖的工作副本 |
 | skills/身份哈希/state | 跨版本CLI/UI共享的本机持久状态 |
-| runs/运行ID/work | 单次run的独立工作副本；临时snapshot在准备/执行结束后移除 |
+| runs/运行ID/work | 单次 run 的独立工作副本。临时 snapshot 在准备或执行结束后移除。重复输入回收见[运行空间管理](content-cache.md#运行空间管理) |
 
 这些本地副本承担不同生命周期，不等于重复网络下载；不把它们合并为同一可写目录或自动按文件相同清除。实际根目录用paths查询，运行和Skill具体路径以回执为准。
 
