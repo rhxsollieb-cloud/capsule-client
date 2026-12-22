@@ -4,12 +4,12 @@ import { NavigationResize } from "./navigation-resize.mjs";
 import { bindTreeRefresh, TreeFilter, treeViewItems } from "./tree-toolbar.mjs";
 
 export class LibraryShell {
-  constructor({ tree, panel, dialogs, theme, onCreate, onReconnect, onConnection, onAdmin, onError }) {
+  constructor({ tree, panel, dialogs, theme, onCreate, onReconnect, onConnection, onAdmin, onError, onLocate }) {
     Object.assign(this, { tree, panel, dialogs, theme, onReconnect, onConnection, onAdmin });
     this.menuButton = document.getElementById("library-menu");
     this.connection = document.getElementById("connection");
     this.badge = document.getElementById("event-badge");
-    this.filter = new TreeFilter(document.getElementById("library-filter"), tree);
+    this.filter = new TreeFilter(document.getElementById("library-filter"), tree, onLocate);
     this.workspace = document.querySelector(".workspace");
     this.navigation = document.getElementById("knowledge-navigation");
     this.nativeNavigation = document.getElementById("native-navigation");

@@ -136,6 +136,17 @@ capsule --scope "Print Seed" stat "Print Seed 共享工作区"
 
 打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。使用 SDK 或 --scope 创建和编辑时，内容写入所选环境下该 Skill 独立的内部库。旧 Skill 的页面可以继续使用自己的存储适配器，原有数据需显式迁移。
 
+Print Seed 和品牌图文采集与对比的内部节点支持跨层定位。点「复制路径」，或在图库点图复制原件路径。将结果粘贴到外层知识库筛选框，按回车进入对应页面。同一 Skill 的侧栏也可直接粘贴并回车。普通节点沿用原有路径。路径使用全局唯一名称和内部标识，省略父目录、商品信息、外链、凭据及本机位置。它仍可识别资源，请仅分享给需要的协作者。读取时沿用当前账户权限。
+
+```sh
+capsule locate '复制的完整路径'
+capsule locate '复制的完整路径' --original ./新文件
+```
+
+命令会运行相应 Skill 的定位入口。默认回执仅含工具、标识、类型和是否有原件。加 `--original` 将经过校验的原件另存为新文件，回执增加字节数和 SHA-256。图片使用原始字节，HTML 使用模板源码。目录、工程、店铺、商品没有单一原件。图集版本或所附图片摘要不一致时停止，请重新核对。普通可编辑资源按当前版本打开。
+
+两个 Skill 的节点通过 `locationKey` 提供受限标识，声明 `locate` 后接收 `{key}`，打开资源并返回 `{item}`。客户端仅接受这两个入口的 `名称::/标识`，显式回车才定位。CLI 使用同一格式，提供者收到 `locate 标识 [--out 新文件]`。
+
 iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`。选择启用的 Skill 在核对来源和窗口后返回 `{type:"capsule:internal:declare",version:1,methods:[...]}`。声明随页面关闭或重载失效。双方使用 `{type:"capsule:internal:request",id,method,params}` 与 `{type:"capsule:internal:response",id,result}` 交换数据，失败用 `error` 字符串替代 `result`。`capsule:internal:refresh` 通知目录变化。
 
 声明 `list` 的 Skill 可同时提供 `views:[{kind,label,icon?}]`。工作台在内部胶囊的视图菜单显示这些选项，选择后将对应的 `kind` 传给 `list`。可选的 `icon` 接受工作台内置图标名称，例如 `canvas`、`image`、`code`、`layers`，同时用于菜单项和同类型节点。省略或传入未知值时沿用该类型的默认图标。

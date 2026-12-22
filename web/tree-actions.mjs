@@ -32,7 +32,7 @@ export class TreeActions {
       event.stopPropagation();
       Promise.resolve(custom ? command() : this.onManage(operation, { ...item })).catch(this.menu.onError);
     };
-    if (mounted && item.path && (!custom || custom.copyPath)) {
+    if ((mounted || custom?.copyInList) && item.path && (!custom || custom.copyPath)) {
       const copy = button("", invoke("copy-path", custom?.copyPath), "icon-button tree-actions tree-copy-path");
       copy.append(icon("copy"));
       copy.title = "复制路径";

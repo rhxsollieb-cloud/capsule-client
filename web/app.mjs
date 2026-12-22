@@ -1,4 +1,5 @@
 import { action, connectionStatus, initialize, isSessionFailure, readIdentity, rebindSessionUrls } from "./api.mjs";
+import { parseSkillLocation } from "./skill-location.mjs";
 import { fillIcons } from "./icons.mjs";
 import { KnowledgeTree } from "./tree.mjs";
 import { Inspector } from "./inspector.mjs";
@@ -94,7 +95,9 @@ const dialogs = new Dialogs({
     }
   },
 });
-const copyPath = (path) => dialogs.copyPath(path).then((copied) => { if (copied) notify("已复制路径"); });
+const copyPath = (path) => dialogs.copyPath(path).then((copied) => {
+  if (copied) notify(path.includes("::/") ? "已复制路径，粘贴到知识库搜索框并回车可定位" : "已复制路径");
+});
 const create = () => { if (canCreate()) dialogs.create(tree.selected?.path || "/"); else onError(new Error("当前身份没有创建权限")); };
 const workspace = new Workspace({
   inspector,
@@ -184,7 +187,18 @@ const connection = new Connection({
     else location.reload();
   },
 });
-shell = new LibraryShell({ tree, panel, dialogs, theme, onCreate: create, onReconnect: connect,
+async function locatePath(text) {
+  const { name, key } = parseSkillLocation(text);
+  await tree.setFilter("");
+  if (!workspace.skillView || workspace.cap?.name !== name) {
+    const item = await action("stat", { name });
+    if (item.kind !== "code") throw new Error("路径指向的 Skill 不可用");
+    await tree.chooseFromOverview(item);
+  }
+  if (workspace.cap?.name === name) workspace.skillView?.locate(key);
+}
+
+shell = new LibraryShell({ onLocate: locatePath, tree, panel, dialogs, theme, onCreate: create, onReconnect: connect,
   onConnection: () => connection.open({ identity: lastPrincipal }), onAdmin: () => administration.open(), onError });
 window.addEventListener("beforeunload", (event) => {
   if (hasDrafts()) { event.preventDefault(); event.returnValue = ""; }

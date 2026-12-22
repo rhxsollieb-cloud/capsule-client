@@ -59,7 +59,20 @@ export class SkillView {
     try { return await result; }
     finally { if (this.leaveRequest === request) this.leaveRequest = null; }
   }
-  destroy() { this.disposed = true; this.request++; this.releaseFrame(); }
+  locate(key) {
+    clearTimeout(this.locationTimer);
+    if (!this.capsules) {
+      this.pendingLocation = key;
+      this.locationTimer = setTimeout(() => {
+        this.pendingLocation = null;
+        if (this.active()) this.onError(new Error("内部页面未就绪，请检查启动状态后重新定位"));
+      }, 30000);
+      return;
+    }
+    this.pendingLocation = null;
+    void this.capsules.locate(key).catch(this.onError);
+  }
+  destroy() { clearTimeout(this.locationTimer); this.disposed = true; this.request++; this.releaseFrame(); }
   hideCapsules() {
     if (!this.capsules) return;
     this.onSidebarChanged?.(null);
@@ -128,8 +141,9 @@ export class SkillView {
           if (!declared) { this.hideCapsules(); this.setFrameDirty(false); }
           else if (!this.capsules) {
             this.capsules = new SkillCapsules(this.stage, frame, channel, { onError: this.onError, onCopyPath: this.onCopyPath,
-              onInspect: this.onInspect, methods, views, notice: this.notice });
+              skillName: this.cap.name, onInspect: this.onInspect, methods, views, notice: this.notice });
             this.onSidebarChanged?.(this.capsules.element, this.capsules.toolbar);
+            if (this.pendingLocation) this.locate(this.pendingLocation);
           }
         },
         onState: ({ dirty, active }) => {

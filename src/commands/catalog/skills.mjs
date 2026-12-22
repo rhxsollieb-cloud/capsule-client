@@ -4,6 +4,10 @@ export const group = {
   id: "skills", title: "Skill 运行与开发（guide skill-sdk）",
   commands: [
   {
+    name: "locate", arity: [1,1], handler: "skills", options: { original: { ...text, nonempty: true } },
+    help: "locate '复制的内部路径' [--original 新文件]\n通过 Print Seed 或品牌图文采集与对比的 CLI 核对资源。默认只返回标识、类型及原件可用性。显式指定 --original 保存原件，拒绝覆盖。",
+  },
+  {
     name: "dev", arity: [1,1], handler: "skills", options: {},
     help: "dev 名称\n按当前模式在前台预览 UI，打印本机地址。Ctrl+C 停止本进程启动的页面。使用 --local dev 名称或 --remote dev 名称。",
   },

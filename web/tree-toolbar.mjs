@@ -1,17 +1,31 @@
 export class TreeFilter {
-  constructor(input, tree) {
+  constructor(input, tree, onLocate) {
+    this.isLocation = () => Boolean(onLocate && input.value.includes("::/"));
+    const filter = () => {
+      if (!this.isLocation()) void tree.setFilter(input.value, { delay: 180 });
+    };
     this.input = input;
     this.tree = tree;
     input.addEventListener("compositionstart", () => { this.composing = true; });
     input.addEventListener("compositionend", () => {
       this.composing = false;
-      void tree.setFilter(input.value, { delay: 180 });
+      filter();
     });
     input.addEventListener("input", (event) => {
-      if (!event.isComposing && !this.composing) void tree.setFilter(input.value, { delay: 180 });
+      if (!event.isComposing && !this.composing) filter();
     });
     input.addEventListener("keydown", (event) => {
-      if (event.isComposing) return;
+      if (event.isComposing || this.composing) return;
+      if (event.key === "Enter" && this.isLocation()) {
+        event.preventDefault();
+        if (event.repeat || this.locating) return;
+        this.locating = true;
+        const text = input.value;
+        Promise.resolve().then(() => onLocate(text)).then(() => {
+          if (input.value === text) input.value = tree.query;
+        }).catch(tree.onError).finally(() => { this.locating = false; });
+        return;
+      }
       if (event.key === "Escape" && input.value) {
         event.preventDefault();
         input.value = "";
@@ -28,7 +42,7 @@ export class TreeFilter {
     input.placeholder = `过滤${title}`;
     input.setAttribute("aria-label", `过滤${title}名称或简介`);
     input.title = `${title} · 按名称或简介过滤 · ⌘K / Ctrl+K`;
-    if (!this.composing && input.value.trim() !== this.tree.query) input.value = this.tree.query;
+    if (!this.composing && !this.isLocation() && input.value.trim() !== this.tree.query) input.value = this.tree.query;
   }
   focus() {
     this.input.focus();

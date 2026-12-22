@@ -1,3 +1,4 @@
+import { copiedPath, parseSkillLocation } from "./skill-location.mjs";
 import { transfers } from "./capsule-transfer.mjs";
 import { button, node } from "./dom.mjs";
 import { icon, isIconPreset } from "./icons.mjs";
@@ -11,8 +12,8 @@ import { bindTreeRefresh, TreeFilter, treeViewItems } from "./tree-toolbar.mjs";
 const sameActive = (item, previous) => item === previous || Boolean(item && previous && item.id === previous.id && item.path === previous.path && item.name === previous.name);
 
 export class SkillCapsules {
-  constructor(stage, frame, bridge, { onError, onCopyPath, onInspect, methods, views = [], notice }) {
-    Object.assign(this, { stage, bridge, onError, onCopyPath, onInspect, methods });
+  constructor(stage, frame, bridge, { skillName, onError, onCopyPath, onInspect, methods, views = [], notice }) {
+    Object.assign(this, { stage, bridge, skillName, onError, onCopyPath, onInspect, methods });
     this.selectionRevision = 0;
     this.deliveryOptions = { allowAccept: Boolean(methods?.includes("accept")) };
     this.element = node("aside", "skill-capsules");
@@ -54,7 +55,11 @@ export class SkillCapsules {
       nodeActions: { label: "内部胶囊操作", commands: (item) => this.commands(item) },
       onBindRow: (row, select, item) => this.bindRow(row, select, item),
     });
-    const filter = new TreeFilter(filterInput, this.tree);
+    const filter = new TreeFilter(filterInput, this.tree, async (text) => {
+      const { name, key } = parseSkillLocation(text);
+      if (name !== skillName) throw new Error("跨 Skill 定位请使用外层知识库搜索框");
+      await this.locate(key);
+    });
     const focusFilter = () => filter.focus();
     this.menu = new ActionMenu(mark, { label: "内部胶囊视图", onError: (error) => this.report(error), getItems: () => [
       ...treeViewItems(this.tree, "全部内部胶囊", views),
@@ -86,6 +91,25 @@ export class SkillCapsules {
     this.resize = new SkillSidebarResize({ stage, sidebar: this.element, handle: this.resizer });
     this.bindFrameDrop(frame);
     void this.tree.refresh().then(() => { if (!this.closed) return this.tree.revealSelected(); });
+  }
+
+  async locate(key) {
+    if (!this.methods?.includes("locate")) throw new Error("请更新并重开 Skill 后定位");
+    if (this.opening || this.locating) throw new Error("正在打开内部资源，请稍候");
+    this.locating = true;
+    const revision = ++this.selectionRevision;
+    try {
+      const { item } = await this.bridge.request("locate", { key });
+      if (this.closed || this.selectionRevision !== revision) return;
+      if (!isInternalItem(item)) throw new Error("无法确认内部位置");
+      await this.tree.setFilter("");
+      if (!this.tree.isTreeView()) await this.tree.setMode("tree");
+      if (this.closed || this.selectionRevision !== revision) return;
+      this.folderSelected = item.selectable === false;
+      this.selectItem(item);
+      await this.tree.revealSelected();
+      this.tree.element.querySelector(".tree-row.selected")?.scrollIntoView({ block: "nearest" });
+    } finally { this.locating = false; }
   }
 
   async choose(item) {
@@ -121,7 +145,7 @@ export class SkillCapsules {
     const previous = this.activeItem;
     if (sameActive(item, previous)) return;
     this.activeItem = item;
-    if (this.opening || (!item && this.tree.selected?.id !== previous?.id)) return;
+    if (this.opening || this.locating || (!item && this.tree.selected?.id !== previous?.id)) return;
     this.selectionRevision++;
     this.folderSelected = false;
     const visible = this.selectItem(item, true);
@@ -180,11 +204,14 @@ export class SkillCapsules {
 
   commands(item) {
     const properties = this.onInspect && (() => this.onInspect(item));
-    const copyPath = item.path && this.onCopyPath && (() => this.onCopyPath(item.path));
+    const copyPath = item.path && this.onCopyPath && (() => {
+      try { return this.onCopyPath(copiedPath(this.skillName, item)); }
+      catch (error) { this.report(error); }
+    });
     const actions = this.methods?.includes("action") && Array.isArray(item.actions)
       ? item.actions.filter((entry) => typeof entry?.id === "string" && entry.id && typeof entry.label === "string" && entry.label)
       : [];
-    return { properties, copyPath, menu: [
+    return { properties, copyPath, copyInList: Boolean(item.locationKey), menu: [
       properties && { label: "属性", icon: "info", action: properties },
       copyPath && { label: "复制路径", icon: "copy", action: copyPath },
       ...actions.map(({ id, label }) => ({ label, action: () => this.receive(() => this.bridge.request("action", { item, actionId: id })) })),
