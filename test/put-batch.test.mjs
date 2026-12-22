@@ -78,3 +78,31 @@ test("原样运行输出可分别解析，超预算不返回残缺 JSON", async 
   await assert.rejects(printResult({ id: "run-id", stdout: "a".repeat(12001), stderr: "" }, args, io), /run-id/);
   assert.equal(stdout, '{"n":1}');
 });
+
+test("整批单提交共用事件，后项冲突时恢复前项，不重放", { skip: missingServer }, async t => {
+  const { directory, cli } = await serverFixture(t);
+  const cap = await cli("create", "目录", "--kind", "files");
+  const file = join(directory, "batch.json");
+  const plan = (...names) => writeFile(file, JSON.stringify(names.map(remote => ({ local: "source", remote }))));
+  const batch = (...args) => cli("put-batch", cap.name, "--file", file, "--atomic", ...args);
+  const history = async () => (await cli("history", cap.name, "--limit", "1")).total;
+  await writeFile(join(directory, "source"), "初始");
+  await plan("index", "parts/value");
+  const before = await history();
+  const preview = await batch("--dry-run");
+  assert.equal(preview.atomic, true);
+  const saved = await batch("--token", preview.token);
+  assert.equal(saved.items.length, 2);
+  assert.equal(saved.items[0].eventId, saved.items[1].eventId);
+  assert.equal(saved.items[0].commit, saved.items[1].commit);
+  assert.equal(await history(), before + 1);
+  await writeFile(join(directory, "source"), "覆盖");
+  await plan("index", "parts");
+  await assert.rejects(batch("--token", saved.token));
+  assert.equal((await cli("stat", cap.name)).token, saved.token);
+  assert.equal((await cli("read", cap.name, "index")).body, "初始");
+  assert.equal(await history(), before + 1);
+  await assert.rejects(batch("--token", preview.token), /版本已变化/);
+  await writeFile(join(directory, "source"), Buffer.alloc(800000));
+  await assert.rejects(batch("--dry-run"), /1 MiB/);
+});

@@ -30,6 +30,11 @@ async function fixture(t) {
       res.end(JSON.stringify({ code: "FORBIDDEN" }));
       return;
     }
+    if (req.url === innerPath.split("/content?")[0]) {
+      res.setHeader(scopeHeader, incarnation);
+      res.end(JSON.stringify({ name, token: state.token, kind: "files" }));
+      return;
+    }
     if (req.url === innerPath) res.setHeader(scopeHeader, incarnation);
     res.setHeader("X-Capsule-Token", state.token);
     res.setHeader("X-Capsule-Commit", "commit-" + state.token);
@@ -145,4 +150,18 @@ test("本地 SDK 沿用独立开发工作区和回环服务，禁止携带远程
   env.CAPSULE_SKILL_MODE = "remote";
   await assert.rejects(read(name, entry), /运行模式不匹配/u);
   assert.equal(requests.length, 2);
+});
+
+test("固定内部库身份的 stat 一次请求取得版本，拒绝错误的回传身份", async t => {
+  const { env, requests, incarnation } = await fixture(t);
+  const code = [
+    "import { statSkillCapsule } from " + JSON.stringify(new URL("../src/cli.mjs", import.meta.url).href),
+    'console.log((await statSkillCapsule("work", { scope: "Print Seed" })).token)',
+  ].join("\n");
+  const run = id => promisify(execFile)(process.execPath, ["--input-type=module", "-e", code],
+    { env: { ...process.env, ...env, CAPSULE_SCOPE_INCARNATION: id } });
+  assert.equal((await run(incarnation)).stdout.trim(), "v1");
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].incarnation, incarnation);
+  await assert.rejects(run(randomUUID()), /未确认原内部库身份/);
 });

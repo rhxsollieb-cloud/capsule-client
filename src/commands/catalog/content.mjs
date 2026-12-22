@@ -50,8 +50,8 @@ export const group = {
   },
   {
     name: "put-batch", arity: [1,1], handler: "putBatch",
-    options: { file: requiredText, token: text, "dry-run": flag },
-    help: "put-batch 名称 --file 清单.json或- (--dry-run | --token 预演版本)\n将 [{local, remote}] 逐文件提交到同一目录型 cap。相对源路径以清单目录为准，标准输入以当前目录为准。自动获取并续租，占用结束立即释放；使用已有 --lease 时由调用者续租与释放。首次失败停止，返回已完成条目和最后确认的 token，先核对失败项再继续。",
+    options: { file: requiredText, token: text, "dry-run": flag, atomic: flag },
+    help: "put-batch 名称 [--atomic] --file 清单.json或- (--dry-run | --token 预演版本)\n--atomic 将小文件清单写入一次 Git 提交，限非媒体 files、code、markdown，含编码的请求最多 1 MiB。默认将 [{local, remote}] 逐文件提交到同一目录型 cap。相对源路径以清单目录为准，标准输入以当前目录为准。自动获取并续租，占用结束立即释放；使用已有 --lease 时由调用者续租与释放。首次失败停止，返回已完成条目和最后确认的 token，先核对失败项再继续。",
   },
   {
     name: "remove-entry", arity: [2,2], handler: "capsule",

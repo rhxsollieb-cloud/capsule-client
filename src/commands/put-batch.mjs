@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { access, stat } from "node:fs/promises";
+import { access, readFile, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { leasedApi, leaseOperation } from "../operations/leases.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
@@ -43,6 +43,26 @@ function validateTarget(state, entries) {
   }
 }
 
+export function atomicBatchFits(state, entries) {
+  if (!Number.isSafeInteger(state.batchWriteBytes) || !entries.length || entries.length > 1000) return false;
+  const envelope = { token: state.token, entries: entries.map(({ remote }) => ({ entry: remote, base64: "" })) };
+  const bytes = entries.reduce((n, row) => n + 4 * Math.ceil(row.size / 3), Buffer.byteLength(JSON.stringify(envelope)));
+  return bytes <= Math.min(state.batchWriteBytes, 1024 * 1024);
+}
+
+async function atomicWrite(writer, state, name, entries) {
+  const payload = [];
+  for (const { remote, local, size } of entries) {
+    const bytes = await readFile(local);
+    if (bytes.length !== size) throw new Error("清单文件大小已变化，请重新预演");
+    payload.push({ entry: remote, base64: bytes.toString("base64") });
+  }
+  const receipt = await writer.json(writer.path(name, "write"), "POST", { token: state.token, entries: payload });
+  if (!receipt?.token || !receipt.commit || receipt.written !== entries.length)
+    throw Object.assign(new Error("批量提交回执不完整，请核对版本和事件"), { uncertain: true, eventId: receipt?.eventId });
+  return receipt;
+}
+
 export async function putBatchCommand(api, { positional, values }, context) {
   const name = capsuleName(positional[0]);
   const entries = await readEntries(values.file, context);
@@ -50,7 +70,10 @@ export async function putBatchCommand(api, { positional, values }, context) {
   validateTarget(state, entries);
   if (values.token !== undefined && values.token !== state.token)
     throw Object.assign(new Error("cap 版本已变化，请核对当前内容和清单"), { code: "VERSION_CONFLICT", status: 409 });
-  if (values["dry-run"]) return { name, token: state.token, dryRun: true, total: entries.length,
+  const mode = values.atomic ? { atomic: true } : {};
+  if (values.atomic && !atomicBatchFits(state, entries))
+    throw new Error("服务端或胶囊不支持单次提交，或清单超出 1 MiB 请求上限");
+  if (values["dry-run"]) return { ...mode, name, token: state.token, dryRun: true, total: entries.length,
     items: entries.map(({ remote, size }) => ({ path: remote, size })) };
 
   const id = randomUUID();
@@ -67,7 +90,11 @@ export async function putBatchCommand(api, { positional, values }, context) {
         .finally(() => { renewing = undefined; });
   }, 5000);
   try {
-    for (const row of entries) {
+    if (values.atomic) {
+      const result = await atomicWrite(writer, state, name, entries);
+      token = result.token;
+      for (const row of entries) items.push({ path: row.remote, commit: result.commit, eventId: result.eventId });
+    } else for (const row of entries) {
       if (renewError) throw renewError;
       const receipt = await writer.upload(name, row.remote, row.local, token);
       if (!receipt?.token || !receipt.commit)
@@ -85,8 +112,8 @@ export async function putBatchCommand(api, { positional, values }, context) {
       catch (error) { releaseError = diagnose(error); }
     }
   }
-  return { name, token, total: entries.length, items,
+  return { ...mode, name, token, total: entries.length, items,
     counts: { completed: items.length, remaining: entries.length - items.length },
-    ...(failure ? { failedEntry: entries[items.length].remote, error: failure } : {}),
+    ...(failure ? { failedEntry: values.atomic ? undefined : entries[items.length].remote, error: failure } : {}),
     ...(releaseError ? { releaseError } : {}), exitCode: failure || releaseError ? 1 : 0 };
 }

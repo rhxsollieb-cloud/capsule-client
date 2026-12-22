@@ -16,7 +16,8 @@ import { dispatch } from "./commands/dispatch.mjs";
 import { boundedResult, machineError, prepareOutput, printResult } from "./commands/output.mjs";
 
 export { dispatch };
-export { readSkillContent } from "./skills/remote.mjs";
+export { atomicBatchFits } from "./commands/put-batch.mjs";
+export { readSkillContent, statSkillCapsule } from "./skills/remote.mjs";
 export { readSkillAsset } from "./skills/assets.mjs";
 
 export async function main(argv = process.argv.slice(2), env = process.env, io = process) {

@@ -6,6 +6,32 @@ import { configuredConnection } from "../operations/auth.mjs";
 import { renewProjectLogin } from "../connection/project-login.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 
+async function withSkillApi(env, scope, incarnation, operation) {
+  const mode = env.CAPSULE_SKILL_MODE ?? "remote";
+  if (!["local", "remote"].includes(mode) || (env.CAPSULE_LOCAL_WORKSPACE !== undefined && mode !== "local"))
+    throw new Error("Skill 运行模式不匹配");
+  const development = mode === "local" ? await (await import("./development.mjs")).openDevelopment(env) : undefined;
+  try {
+    const config = development?.config ?? await renewProjectLogin(configuredConnection(env), env);
+    const outer = new ApiClient(config);
+    const api = scope === undefined ? outer : await scopedApi(outer, scope, incarnation);
+    return await operation(api);
+  } finally {
+    await development?.close();
+  }
+}
+
+// A pinned scope is checked by both peers on the stat request itself.
+export function statSkillCapsule(name, { scope, incarnation, signal } = {}) {
+  name = capsuleName(name);
+  if (scope !== undefined) {
+    scope = capsuleName(scope);
+    incarnation ??= process.env.CAPSULE_SCOPE_INCARNATION;
+  } else if (incarnation !== undefined) throw new Error("内部库身份必须与宿主 scope 一起提供");
+  return withSkillApi(process.env, scope, incarnation, api =>
+    api.json(api.path(name), "GET", undefined, {}, { signal }));
+}
+
 // Share only concurrent reads under the same credentials and version guard.
 // The normal client cache owns persistent bytes, validation and eviction.
 export function createSkillReader(env = process.env) {
@@ -21,21 +47,12 @@ export function createSkillReader(env = process.env) {
       throw new Error("内部库身份必须与宿主 scope 一起提供");
     }
     expectedToken = expectedContentToken(expectedToken);
-    const mode = env.CAPSULE_SKILL_MODE ?? "remote";
-    if (!["local", "remote"].includes(mode) || (env.CAPSULE_LOCAL_WORKSPACE !== undefined && mode !== "local"))
-      throw new Error("Skill 运行模式不匹配");
-    const development = mode === "local" ? await (await import("./development.mjs")).openDevelopment(env) : undefined;
-    try {
-      const config = development?.config ?? await renewProjectLogin(configuredConnection(env), env);
-      return await readWithConfig(config, name, entry, { scope, incarnation, expectedToken, signal });
-    } finally {
-      await development?.close();
-    }
+    return withSkillApi(env, scope, incarnation, api =>
+      readWithApi(api, name, entry, { expectedToken, signal }));
   };
 
-  async function readWithConfig(config, name, entry, { scope, incarnation, expectedToken, signal }) {
-    const outer = new ApiClient(config);
-    const api = scope === undefined ? outer : await scopedApi(outer, scope, incarnation);
+  async function readWithApi(api, name, entry, { expectedToken, signal }) {
+    const { config } = api;
     const read = async () => {
       const { response, cacheHit, cached } = await revalidatedContent(api, name, entry, { expectedToken, signal });
       return {

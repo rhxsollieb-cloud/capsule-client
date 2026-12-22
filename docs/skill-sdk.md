@@ -32,6 +32,8 @@ const project = await readSkillContent("Print Seed 共享工作区", "assets/cat
 
 `readSkillContent(name, entry, options)` 接受原生路径，默认入口传 `undefined`。返回 `bytes`（Buffer）、`name`、`entry`、`commit`、`token`、`etag`、`cacheHit` 和 `cached`。缺少响应头时对应值为 null。目录内容由所属 Skill 解码。
 
+同一入口导出的 `statSkillCapsule(name, {scope, incarnation, signal})` 读取当前记录、版本和权限，不读取正文。指定内部库身份时直接在这次请求中双向核验。返回存储层 kind，若带 batchWriteBytes，可用 `atomicBatchFits(state, [{remote, size}])` 判断非媒体文件清单是否符合单次提交的数量和编码字节上限。
+
 - 省略 `scope` 访问外层库。内部库首次用 `extensions` 核对宿主，后续将其 `incarnation` 传入 options，或设置 `CAPSULE_SCOPE_INCARNATION`。同名重建后必须重新核对身份。
 - `expectedToken` 可固定本次读取的 Cap 版本。变化时返回 409，先刷新目录再选择要读的文件。可传 `signal` 独立取消读取。
 - 单次缓冲上限 16 MiB。已知大文件直接用 `capsule get 名称 原生路径 新文件` 流式下载。仅遇到 `CONTENT_TOO_LARGE` 时可切换下载方式，消费前重新核对版本和摘要。旧客户端缺少导出时可走同一作用域的 `get`。鉴权失败、版本不符或网络异常时禁止回退到旧数据或其他库。

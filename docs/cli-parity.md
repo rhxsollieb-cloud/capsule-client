@@ -205,6 +205,8 @@ copy 源cap 副本名称 --token 源token生成独立原件和新Git历史，不
 
 同一目录型 cap 的多文件更新使用以下两个步骤。清单是 JSON 数组，例如 `[{"local":"video.mp4","remote":"assets/video.mp4"}]`。
 
+要让同一目录的多个小文件共用一个 Git 提交，可在预演及提交命令都加 `--atomic`。服务端 stat 须声明 `batchWriteBytes`。仅支持 files、code、markdown 的非媒体文件，包含 Base64 编码的整个请求不超过 1 MiB。所有项共享事件及提交号。失败不降级为逐项重试，结果未知先查版本和事件。默认模式仍按文件顺序提交。
+
 ```sh
 capsule put-batch "视频案例" --file 发布清单.json --dry-run
 capsule put-batch "视频案例" --file 发布清单.json --token 预演返回的token --out 发布回执.json
