@@ -1,3 +1,4 @@
+import { readDirectoryPage } from "../cache/directory.mjs";
 import { posix } from "node:path";
 import { capsuleName } from "../system/paths.mjs";
 
@@ -31,7 +32,10 @@ async function mutation(operation, label) {
   }
 }
 
-export const listMounts = (api, input = {}) => api.json(api.query("/api/mounts", { ...input, path: virtualPath(input.path || "/") }));
+export function mountPage(api, input = {}, options) {
+  return readDirectoryPage(api, api.query("/api/mounts", { ...input, path: virtualPath(input.path || "/") }), options);
+}
+export const listMounts = async (api, input) => (await mountPage(api, input)).page;
 export const positionMount = (api, path, { signal } = {}) =>
   api.json(api.query("/api/mounts/position", { path: virtualPath(path, { root: false }) }), "GET", undefined, {}, { signal });
 export function mountCapsule(api, input) {

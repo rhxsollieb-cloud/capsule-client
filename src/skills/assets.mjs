@@ -10,7 +10,11 @@ const invalid = () => Object.assign(new Error("Skill 的云媒体引用或原件
 
 // Read the exact version's managed entry. The Git snapshot and working copy
 // keep their original bytes. Only the host's validated content cache stores media.
-export async function readSkillAsset(root, entry, { signal } = {}) {
+export function readSkillAsset(root, entry, options = {}) {
+  return readAsset(root, entry, options, readSkillContent);
+}
+
+export async function readAsset(root, entry, { signal }, read) {
   signal?.throwIfAborted();
   const file = await regularEntry(root, entry);
   const limit = contentLimits.fileBytes;
@@ -35,7 +39,7 @@ export async function readSkillAsset(root, entry, { signal } = {}) {
   const scope = process.env.CAPSULE_SKILL_CODE_SCOPE || undefined;
   if (scope && (!process.env.CAPSULE_SCOPE_INCARNATION || scope !== process.env.CAPSULE_SKILL_SCOPE))
     throw new Error("内部代码的宿主身份缺失或不匹配，请重新启动 Skill");
-  const result = await readSkillContent(name, entry, { scope, signal });
+  const result = await read(name, entry, { scope, signal, commit, etag: '"' + oid + '"' });
   if (result.commit !== commit)
     throw Object.assign(new Error("Skill 版本已变化，请重新启动后读取附件"), { code: "CONTENT_VERSION_CHANGED", status: 409 });
   if (result.bytes.length !== Number(size) || !matchesContentTag(result.bytes, '"' + oid + '"') ||

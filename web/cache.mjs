@@ -1,9 +1,26 @@
 import { action } from "./api.mjs";
-import { button, formField, node } from "./dom.mjs";
+import { button, formField, kindLabels, node } from "./dom.mjs";
 
 function size(bytes) {
   const unit = bytes >= 1e9 ? 3 : bytes >= 1e6 ? 2 : bytes >= 1000 ? 1 : 0;
   return (bytes / 1000 ** unit).toLocaleString("zh-CN", { maximumFractionDigits: 2 }) + " " + ["B", "KB", "MB", "GB"][unit];
+}
+
+const categoryLabels = { ...kindLabels, text: "文字与配置", document: "文档", derived: "派生缓存", other: "其他" };
+
+function showUsage(container, categories) {
+  container.hidden = !categories;
+  if (!categories) return;
+  const lines = [];
+  for (const group of [["image", "video", "audio"], ["text", "document"], ["derived", "other"]]) {
+    const parts = group.filter(key => categories[key]).map(key => {
+      const { entries, usedBytes } = categories[key];
+      return categoryLabels[key] + " " + size(usedBytes) + "（" + entries.toLocaleString("zh-CN") + " 条）";
+    });
+    if (parts.length) lines.push(node("div", "", parts.join(" · ")));
+  }
+  lines.push(node("div", "", "原件类型按文件扩展名估算。Skill 缩略图和附件已计入总量。"));
+  container.replaceChildren(...lines);
 }
 
 export function cacheDialog(dialogs, request = action) {
@@ -12,6 +29,7 @@ export function cacheDialog(dialogs, request = action) {
   const meter = node("progress", "cache-meter");
   meter.setAttribute("aria-label", "原件缓存已用比例");
   const space = node("p", "property-note");
+  const breakdown = node("div", "property-note");
   const current = node("input", "property-input");
   current.readOnly = true;
   const operation = node("select", "property-input");
@@ -33,8 +51,8 @@ export function cacheDialog(dialogs, request = action) {
   const refresh = button("刷新", () => load());
   const close = button("关闭", () => dialogs.element.close());
   actions.replaceChildren(refresh, close, submit);
-  fields.append(usage, meter, space, formField("当前缓存位置", current), formField("管理操作", operation),
-    limitField, moveField, hint, detail, node("small", "property-note", "仅管理本机可重新下载的原件。工程、同步仓库、草稿和运行资料不受影响。"));
+  fields.append(usage, meter, space, breakdown, formField("当前缓存位置", current), formField("管理操作", operation),
+    limitField, moveField, hint, detail, node("small", "property-note", "仅管理本机可重新下载或生成的缓存。工程、同步仓库、草稿和运行资料不受影响。"));
   const controls = [operation, limit, destination, submit];
   let data, preview, busy = false;
   function lock(value) {
@@ -55,7 +73,7 @@ export function cacheDialog(dialogs, request = action) {
       limit: "默认 100 GB。调低时按最近使用时间回收，设为 0 会清空并停用。",
       move: "先复制并逐个校验，再切换目录并回收旧副本。请保持两块磁盘连接。",
       reset: "迁回 " + (data?.defaultLocation || "默认缓存目录"),
-      clear: "清空后保留容量设置，下次打开时按需重新下载。",
+      clear: "清空后保留容量设置，下次打开时按需重新下载或生成。",
     }[mode];
     detail.textContent = "";
     error.textContent = "";
@@ -67,8 +85,9 @@ export function cacheDialog(dialogs, request = action) {
     usage.textContent = state.limitBytes ? size(state.usedBytes) + " / " + size(state.limitBytes) : "缓存已停用";
     meter.max = state.limitBytes || 1;
     meter.value = state.usedBytes;
-    space.textContent = state.entries.toLocaleString("zh-CN") + " 个原件 · 磁盘可用 " + size(state.freeBytes) + " · 预留 " + size(state.reserveBytes) +
+    space.textContent = state.entries.toLocaleString("zh-CN") + " 条缓存 · 磁盘可用 " + size(state.freeBytes) + " · 预留 " + size(state.reserveBytes) +
       (state.freeBytes <= state.reserveBytes ? "，空间紧张，已暂停新增缓存" : "");
+    showUsage(breakdown, state.byCategory ?? state.mediaByExtension);
     operation.querySelector('[value="reset"]').disabled = state.isDefault;
     if (state.isDefault && operation.value === "reset") operation.value = "limit";
     reset();
@@ -96,13 +115,13 @@ export function cacheDialog(dialogs, request = action) {
       if (apply) {
         show(result);
         if (result.destination) destination.value = "";
-        detail.textContent = result.destination ? "已迁移并校验 " + result.moveEntries + " 个原件。" : "已完成，回收 " + size(result.removeBytes) + "。";
+        detail.textContent = result.destination ? "已迁移并校验 " + result.moveEntries + " 条缓存。" : "已完成，回收 " + size(result.removeBytes) + "。";
         if (result.retained) error.textContent = "旧目录仍有 " + result.retained + " 个文件需要手动核对。";
       } else {
         preview = result;
         detail.textContent = result.destination
-          ? "将迁移 " + result.moveEntries + " 个原件（" + size(result.moveBytes) + "）到 " + result.destination + "。目标盘可用 " + size(result.destinationFreeBytes) + "。"
-          : "上限 " + result.nextLimitGB + " GB，将回收 " + result.removeEntries + " 个原件（" + size(result.removeBytes) + "）。";
+          ? "将迁移 " + result.moveEntries + " 条缓存（" + size(result.moveBytes) + "）到 " + result.destination + "。目标盘可用 " + size(result.destinationFreeBytes) + "。"
+          : "上限 " + result.nextLimitGB + " GB，将回收 " + result.removeEntries + " 条缓存（" + size(result.removeBytes) + "）。";
         submit.textContent = result.destination ? "确认迁移" : change.clear ? "确认清空" : "确认调整";
       }
     } catch (cause) {

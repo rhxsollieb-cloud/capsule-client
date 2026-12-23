@@ -1,12 +1,10 @@
-import { constants } from "node:fs";
 import { lstat, mkdir, open, readdir, realpath, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { createHash } from "node:crypto";
 import { withClientDatabase } from "../storage/database.mjs";
 import { budget, diskSpace } from "./content-budget.mjs";
 import { fingerprint } from "./content-hot.mjs";
-import { cacheFiles, directoryStamp, invalidCache, ownerFile } from "./content-location.mjs";
-import { matchesContentTag } from "./content-store.mjs";
+import { cacheFiles, directoryStamp, ownerFile } from "./content-location.mjs";
+import { verifyStoredFile } from "./content-stream.mjs";
 import { withCacheLock } from "./lock.mjs";
 
 function within(base, path) {
@@ -52,25 +50,6 @@ async function directoryPlan(cache, policy, destination) {
   return { target, location: destination === null ? null : target, initialize, freeBytes };
 }
 
-async function verifiedBytes(path, row) {
-  const before = await lstat(path, { bigint: true });
-  if (!before.isFile() || before.isSymbolicLink() || before.size !== BigInt(row.size)) throw invalidCache();
-  const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  try {
-    const bytes = Buffer.alloc(row.size);
-    let offset = 0;
-    while (offset < bytes.length) {
-      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, null);
-      if (!bytesRead) throw invalidCache();
-      offset += bytesRead;
-    }
-    if (fingerprint(await handle.stat({ bigint: true })) !== fingerprint(before) ||
-        createHash("sha256").update(bytes).digest("hex") !== row.sha256 || !matchesContentTag(bytes, row.etag))
-      throw new Error("缓存原件校验失败，未切换目录");
-    return { bytes, stamp: fingerprint(before) };
-  } finally { await handle.close(); }
-}
-
 async function removeVerified(files, copies, side, target) {
   let retained = 0;
   for (const [file, stamps] of copies) {
@@ -88,18 +67,18 @@ async function removeVerified(files, copies, side, target) {
 }
 
 async function copyVerified(source, destination, row, copies) {
-  const original = await verifiedBytes(source, row);
+  let original;
   const handle = await open(destination, "wx", 0o600);
   try {
-    await handle.writeFile(original.bytes);
+    original = await verifyStoredFile(source, row, { destination: handle });
     await handle.sync();
   } finally {
     try {
-      copies.set(row.file, { source: original.stamp, target: fingerprint(await handle.stat({ bigint: true })) });
+      copies.set(row.file, { source: original, target: fingerprint(await handle.stat({ bigint: true })) });
     } finally { await handle.close(); }
   }
   // Windows can finalize write timestamps only when the writer closes.
-  copies.get(row.file).target = (await verifiedBytes(destination, row)).stamp;
+  copies.get(row.file).target = await verifyStoredFile(destination, row);
 }
 
 // Caller holds the original index lock. The location never changes until every

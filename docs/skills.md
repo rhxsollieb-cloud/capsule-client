@@ -1,6 +1,8 @@
 # 代码 Skill 与本机协作
 
-远程开发、内部库与原件缓存见 [远程 Skill 开发 SDK](skill-sdk.md)。在客户端执行 `capsule guide skill-sdk --raw` 可离线读取完整说明与示例。
+远程开发、内部库与原件缓存见 [远程 Skill 开发 SDK](skill-sdk.md)。在客户端执行 `capsule guide skill-sdk --limit 150 --raw` 可离线读取完整说明与示例。
+
+新建 Node.js Skill 可用 [`createSkillClient`](skill-sdk.md#统一内容接口) 在同一实例里读取目录、文字和原件，提供媒体预览，按需生成可回收的派生内容。它与 CLI 共用本机缓存和容量管理。适合浏览的权限窗口最长为 60 秒，下载和编辑前应即时核验。
 
 ## 本机 SDK 与按需附件
 

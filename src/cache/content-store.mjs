@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { closeSync, constants, existsSync, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, readdirSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { withClientDatabase } from "../storage/database.mjs";
+import { matchesSource, rememberSource } from "./preview-sources.mjs";
 import { withCacheLock } from "./lock.mjs";
 
 import { budget, contentLimits, diskSpace, initializeBudget, relievePressure, trim } from "./content-budget.mjs";
@@ -9,6 +10,8 @@ import { cacheFiles, directoryStamp, invalidCache as invalid } from "./content-l
 import { fingerprint, hotContent } from "./content-hot.mjs";
 
 export { contentLimits };
+// Absolute paths cannot be requested as native capsule entries.
+export const derivedEntry = "/derived";
 export const strongContentTag = (value) => typeof value === "string" && /^"[a-f0-9]{40}(?:[a-f0-9]{24})?"$/.test(value);
 const hash = (bytes) => createHash("sha256").update(bytes).digest("hex");
 export function matchesContentTag(bytes, etag) {
@@ -56,7 +59,7 @@ export class ContentCache {
   }
   async exclusive(operation, { signal } = {}) {
     await this.prepare();
-    return withCacheLock(join(this.root, "index.lock"), operation, { signal });
+    return withCacheLock(join(this.root, "index.lock"), operation, { signal, pollMs: 5 });
   }
   // Only call inside exclusive(). Read the current location under the stable
   // lock, including for instances created before a cross-process migration.
@@ -101,7 +104,8 @@ export class ContentCache {
   }
   path(row) {
     if (!/^[a-f0-9]{64}$/.test(row.cache_key) || row.file !== row.cache_key + ".bin" || !strongContentTag(row.etag)
-      || !Number.isSafeInteger(row.size) || row.size < 0 || row.size > this.limits.fileBytes || !/^[a-f0-9]{64}$/.test(row.sha256)) throw invalid();
+      || !Number.isSafeInteger(row.size) || row.size < 0 || row.size > (this.limits.streamBytes ?? this.limits.fileBytes)
+      || !/^[a-f0-9]{64}$/.test(row.sha256)) throw invalid();
     return join(this.files, row.file);
   }
   remove(row) {
@@ -131,14 +135,40 @@ export class ContentCache {
       database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(identity.key);
     }, { signal });
   }
-  async read(identity, maximum, { signal } = {}) {
+  // Only for a page-authorized version or a checked package pointer. Read
+  // the current registration without a write lock and coalesce LRU touches.
+  async hotPreview(identity, { commit, etag, sha256, signal, inspectStream }) {
+    signal?.throwIfAborted();
+    if ((!this.hot.size && !inspectStream) || (!commit && !etag && !sha256 && identity.entry !== derivedEntry) ||
+        existsSync(this.moving)) return;
+    try {
+      return await withClientDatabase(this.config.home, db => {
+        const row = db.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
+        if (!row || row.name !== identity.name || row.entry !== identity.entry || row.server_url !== this.config.serverUrl ||
+            row.last_used < Date.now() - 15_000 || (etag && row.etag !== etag) || (sha256 && row.sha256 !== sha256)) return;
+        this.files = cacheFiles(this.root, budget(db));
+        const file = this.path(row);
+        if (inspectStream && sha256 && !commit && row.size > this.hot.maxEntrySize)
+          return inspectStream(db, file, row);
+        const hot = this.hot.get(file);
+        if (!hot || hot.digest !== row.sha256 || hot.etag !== row.etag || hot.bytes.length !== row.size ||
+            (commit && !matchesSource(db, row, commit))) return;
+        const info = lstatSync(file, { bigint: true });
+        if (info.isFile() && !info.isSymbolicLink() && hot.stamp === fingerprint(info))
+          return { bytes: Buffer.from(hot.bytes), etag: row.etag, verified: true };
+      });
+    } catch (error) {
+      if (!["ENOENT", "CACHE_OFFLINE", "ERR_SQLITE_ERROR"].includes(error.code)) throw error;
+    }
+  }
+  async read(identity, maximum, { signal, commit, bindingKey = identity.key, sha256 } = {}) {
     return this.index((database) => {
       const row = database.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
       if (!row) return undefined;
       const file = this.path(row);
       if (row.server_url !== this.config.serverUrl || row.name !== identity.name || row.entry !== identity.entry) throw invalid();
-      if (row.size > maximum) return undefined;
-      let bytes, stamp;
+      if (row.size > this.limits.fileBytes || row.size > maximum || (sha256 && row.sha256 !== sha256)) return undefined;
+      let bytes, stamp, fromMemory = false;
       try {
         const info = lstatSync(file, { bigint: true });
         stamp = fingerprint(info);
@@ -146,6 +176,7 @@ export class ContentCache {
         const hot = this.hot.get(file);
         if (hot?.stamp === stamp && hot.digest === row.sha256 && hot.etag === row.etag) {
           bytes = Buffer.from(hot.bytes);
+          fromMemory = true;
         } else if (info.size === BigInt(row.size)) {
           const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW);
           try {
@@ -160,49 +191,78 @@ export class ContentCache {
           } finally { closeSync(fd); }
         }
       } catch (error) { if (error.code !== "ENOENT") throw error; }
-      if (!bytes || bytes.length !== row.size || hash(bytes) !== row.sha256 || !matchesContentTag(bytes, row.etag)) {
+      if (!bytes || bytes.length !== row.size || (!fromMemory && (hash(bytes) !== row.sha256 || !matchesContentTag(bytes, row.etag)))) {
         this.remove(row); database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(identity.key);
         return undefined;
       }
       if (bytes.length <= this.hot.maxEntrySize && this.hot.peek(file)?.stamp !== stamp)
         this.hot.set(file, { stamp, digest: row.sha256, etag: row.etag, bytes: Buffer.from(bytes) });
-      database.prepare("UPDATE content_cache SET last_used=? WHERE cache_key=?").run(tick(database), identity.key);
-      return { bytes, etag: row.etag };
+      this.touch(database, identity);
+      return { bytes, etag: row.etag, ...(commit ? { verified: matchesSource(database, row, commit, bindingKey) } : {}) };
     }, { signal });
   }
-  async publish(identity, bytes, etag, { signal } = {}) {
+  touch(database, identity) {
+    database.prepare("UPDATE content_cache SET last_used=? WHERE cache_key=?").run(tick(database), identity.key);
+  }
+  // An older file may first become associated with a commit on a 304.
+  async bindVersion(identity, response, { signal, stored = identity } = {}) {
+    const commit = response.headers.get("X-Capsule-Commit");
+    if (!commit) return;
+    await this.index(db => {
+      const row = db.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(stored.key);
+      if (row && row.etag === response.headers.get("ETag") && !matchesSource(db, row, commit, identity.key))
+        rememberSource(db, identity.key, commit, row);
+    }, { signal });
+  }
+  capacity(database) {
+    return this.limits === contentLimits ? budget(database).max_bytes : this.limits.totalBytes;
+  }
+  // Both writers call this under the index lock, after verifying the temporary
+  // file's length and digests. Only the buffered writer can warm the byte LRU.
+  install(database, identity, temporary, { size, sha256, etag, commit, bytes }) {
+    const totalBytes = this.capacity(database);
+    if (!totalBytes || size > totalBytes) return false;
+    const destination = this.path({ cache_key: identity.key, file: identity.file, size, sha256, etag });
+    if (existsSync(destination)) {
+      const info = lstatSync(destination);
+      if (!info.isFile() || info.isSymbolicLink()) throw invalid();
+    }
+    let hot;
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      trim(database, { totalBytes, entries: this.limits.entries, replaceKey: identity.key,
+        incoming: size, remove: row => this.remove(row) });
+      this.hot.delete(destination);
+      renameSync(temporary, destination);
+      database.prepare(`INSERT INTO content_cache VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
+        etag=excluded.etag,size=excluded.size,sha256=excluded.sha256,file=excluded.file,last_used=excluded.last_used`)
+        .run(identity.key, this.config.serverUrl, identity.name, identity.entry, etag, size, sha256, identity.file, tick(database));
+      rememberSource(database, identity.key, commit, { etag, size });
+      if (bytes && size <= this.hot.maxEntrySize)
+        hot = { stamp: fingerprint(lstatSync(destination, { bigint: true })), digest: sha256, etag, bytes: Buffer.from(bytes) };
+      database.exec("COMMIT");
+    } catch (error) { database.exec("ROLLBACK"); throw error; }
+    if (hot) this.hot.set(destination, hot);
+    return true;
+  }
+  async publish(identity, bytes, etag, { signal, commit } = {}) {
     signal?.throwIfAborted();
     if (!Buffer.isBuffer(bytes) || bytes.length > this.limits.fileBytes || !strongContentTag(etag)) return false;
     if (!matchesContentTag(bytes, etag)) throw Object.assign(new Error("原件字节与服务端ETag不符，缓存未发布"), { status: 502, code: "CONTENT_INTEGRITY" });
     return this.index((database) => {
-      const totalBytes = this.limits === contentLimits ? budget(database).max_bytes : this.limits.totalBytes;
+      const totalBytes = this.capacity(database);
       if (!totalBytes || bytes.length > totalBytes) return false;
       const { freeBytes, reserveBytes } = diskSpace(this.files);
       if (bytes.length + reserveBytes > freeBytes) {
         relievePressure(database, { freeBytes, reserveBytes }, row => this.remove(row));
         return false;
       }
-      const destination = join(this.files, identity.file), temporary = join(this.files, ".pending-" + randomUUID());
-      if (existsSync(destination)) {
-        const info = lstatSync(destination);
-        if (!info.isFile() || info.isSymbolicLink()) throw invalid();
-      }
+      const temporary = join(this.files, ".pending-" + randomUUID());
       let fd;
       try {
         fd = openSync(temporary, "wx", 0o600); writeFileSync(fd, bytes); fsyncSync(fd); closeSync(fd); fd = undefined;
-        database.exec("BEGIN IMMEDIATE");
-        try {
-          trim(database, { totalBytes, entries: this.limits.entries, replaceKey: identity.key,
-            incoming: bytes.length, remove: row => this.remove(row) });
-          this.hot.delete(destination);
-          renameSync(temporary, destination);
-          database.prepare(`INSERT INTO content_cache VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(cache_key) DO UPDATE SET
-            etag=excluded.etag,size=excluded.size,sha256=excluded.sha256,file=excluded.file,last_used=excluded.last_used`)
-            .run(identity.key, this.config.serverUrl, identity.name, identity.entry, etag, bytes.length, hash(bytes), identity.file, tick(database));
-          database.exec("COMMIT");
-        } catch (error) { database.exec("ROLLBACK"); throw error; }
+        return this.install(database, identity, temporary, { size: bytes.length, sha256: hash(bytes), etag, commit, bytes });
       } finally { if (fd !== undefined) closeSync(fd); if (existsSync(temporary)) unlinkSync(temporary); }
-      return true;
     }, { signal, fallback: false });
   }
 }

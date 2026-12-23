@@ -27,8 +27,12 @@ function declaredSize(response) {
   return Number(value);
 }
 
-async function boundedBytes(response, maximum, signal) {
+export async function boundedBytes(response, maximum, signal) {
   if (!response.body) throw Object.assign(new Error("服务端未返回原件内容"), { status: 502 });
+  if (Number(response.headers.get("Content-Length")) > maximum) {
+    await response.body.cancel();
+    throw tooLarge();
+  }
   const reader = response.body.getReader(), chunks = [];
   const cancel = () => { reader.cancel(signal.reason).catch(() => {}); };
   signal?.addEventListener("abort", cancel, { once: true });
@@ -55,7 +59,7 @@ function localResponse(response, bytes) {
   return new Response(bytes, { status: 200, headers });
 }
 
-export async function revalidatedContent(api, name, entry, { maxBytes = contentLimits.fileBytes, allowStreaming = false, signal, expectedToken, refreshOnly = false } = {}) {
+export async function revalidatedContent(api, name, entry, { maxBytes = contentLimits.fileBytes, allowStreaming = false, signal, expectedToken, refreshOnly = false, previewCommit } = {}) {
   signal?.throwIfAborted();
   expectedToken = expectedContentToken(expectedToken);
   name = capsuleName(name);
@@ -71,15 +75,23 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     const path = api.path(name, "content", { entry });
     const deadline = AbortSignal.timeout(30 * 60 * 1000);
     const transfer = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    let existing = await cache?.read(identity, maxBytes, { signal });
+    let stored = identity;
+    let existing = await cache?.read(identity, maxBytes, { signal, commit: previewCommit });
     // An entry may have been evicted while the writer waited for this lock.
     if (refreshOnly && !existing) return;
     if (cache && !existing && (entry === undefined || pagePaths.includes(entry))) {
       // A possible alias is only a candidate. The requested URL must confirm its ETag.
       for (const alias of entry === undefined ? pagePaths : [undefined]) {
-        existing = await cache.read(cache.identity(name, alias, api.scope), maxBytes, { signal });
+        stored = cache.identity(name, alias, api.scope);
+        existing = await cache.read(stored, maxBytes, { signal, commit: previewCommit, bindingKey: identity.key });
         if (existing) break;
       }
+    }
+    // Aliases only count after a successful validation of the requested URL
+    // for this exact commit. Downloads and write refreshes always revalidate.
+    if (previewCommit && existing?.verified && expectedToken === undefined && !refreshOnly) {
+      const headers = { ETag: existing.etag, "X-Capsule-Commit": previewCommit };
+      return { response: localResponse({ headers }, existing.bytes), cacheHit: true, cached: true };
     }
     // Scoped Git reuse requires a separate home bound by the scope client.
     const ownCheckout = !api.scope || (api.outer && api.config.home !== api.outer.config.home);
@@ -88,9 +100,16 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
       if (blob) {
         const head = await api.response(path, { method: "HEAD", signal: transfer });
         await assertContentVersion(head, expectedToken);
-        if (existing && head.headers.get("ETag") === existing.etag)
+        if (existing && head.headers.get("ETag") === existing.etag) {
+          if (previewCommit) await cache.bindVersion(identity, head, { signal, stored });
           return { response: localResponse(head, existing.bytes), cacheHit: true, cached: true };
+        }
         if (await matchesSyncedBlob(blob, head.headers, transfer)) {
+          if (previewCommit && blob.size <= maxBytes && head.headers.get("X-Capsule-Commit") === previewCommit) {
+            const bytes = Buffer.from(await blob.arrayBuffer());
+            const cached = await cache.publish(identity, bytes, head.headers.get("ETag"), { signal, commit: previewCommit });
+            return { response: localResponse(head, bytes), cacheHit: true, cached };
+          }
           return { response: localResponse(head, blob), cacheHit: true, cached: true };
         }
       }
@@ -103,6 +122,7 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     await assertContentVersion(response, expectedToken);
     if (response.status === 304) {
       if (!existing || response.headers.get("ETag") !== existing.etag) throw Object.assign(new Error("原件条件响应与缓存版本不一致"), { status: 502, code: "INVALID_RESPONSE" });
+      if (previewCommit) await cache.bindVersion(identity, response, { signal, stored });
       return { response: localResponse(response, existing.bytes), cacheHit: true, cached: true };
     }
     let size;
@@ -120,7 +140,7 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     const bytes = await boundedBytes(response, maxBytes, signal);
     if (size !== undefined && bytes.length !== size) throw Object.assign(new Error("原件传输长度与响应不符"), { status: 502, code: "INVALID_RESPONSE" });
     signal?.throwIfAborted();
-    const cached = Boolean(cache && strongContentTag(etag) && await cache.publish(identity, bytes, etag, { signal }));
+    const cached = Boolean(cache && strongContentTag(etag) && await cache.publish(identity, bytes, etag, { signal, commit: response.headers.get("X-Capsule-Commit") }));
     return { response: localResponse(response, bytes), cacheHit: false, cached };
   };
   if (!refreshOnly) return cache ? cache.entry(identity, read, { signal }) : read();

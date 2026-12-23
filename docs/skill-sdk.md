@@ -2,6 +2,8 @@
 
 用 `capsule guide skill-sdk --raw` 或 `capsule --remote guide skill-sdk --raw` 查看本页。未安装短命令时，在客户端目录将 `capsule` 换成 `node src/cli.mjs`。本页随客户端分发，离线也能查询。
 
+开发新的 JS Skill 时，使用 `const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK)`，再创建 `const capsule = createSkillClient()`。同一窗口沿用一个实例。用 `capsule.list("/")` 查目录、`capsule.readText(name)` 读文字、`capsule.open(name)` 读字节。详见[统一内容接口](#统一内容接口)，命令行可用 `capsule guide skill-sdk --limit 150 --raw`。
+
 ## 查看远程工作区
 
 先用 `capsule connection` 和 `capsule me` 核对服务端与账号。远程 Cap 保存团队的正式数据。客户端在本机运行 Skill、渲染界面并复用缓存。开发和测试请使用隔离的测试库。
@@ -40,8 +42,8 @@ const project = await readSkillContent("Print Seed 共享工作区", "assets/cat
 
 ## 缓存、渲染与协同
 
-1. 打开页面先读目录。只加载可见项目需要的预览，导出或处理时再读原件。图片 URL 绑定实际内容摘要，摘要变化时刷新。私有内容按权限要求重验。
-2. SDK 和 CLI 的 `get` 共用原件缓存。每次复用都向服务端重验权限和强 ETag，304 复用已验证字节。并发相同身份、作用域、版本和路径的普通 SDK 请求合并，独立取消的请求除外。
+1. 打开页面先读目录。只加载可见项目需要的预览，导出或处理时再读原件。图片 URL 绑定内容版本，版本变化时刷新。私有内容按权限要求重验。
+2. `readSkillContent` 和 CLI 的 `get` 共用原件缓存。每次复用都向服务端重验权限和强 ETag，304 复用已验证字节。并发相同身份、作用域、版本和路径的普通 SDK 请求合并，独立取消的请求除外。交互浏览可用下文的 `createSkillClient` 在短时间内按页复用权限。
 3. 按服务端、宿主、内部库身份、Cap 和原生路径隔离。原件缓存默认全局共用 100 GB，可通过外层 `capsule cache` 调节并迁移，按最近使用时间回收。内部库不借用外层 Git 副本。用 `capsule paths` 查看本机位置。
 4. 拖动、缩放和选中在本机处理。持续编辑只为目标对象续锁。共享写入须提交读取时的版本，冲突后重新核对，结果未知时先查事件。不可用新令牌盲目覆盖。
 5. 上传时复用摘要一致的原件，先写不可变内容，最后提交目录。发布前用 `put-batch --dry-run` 核对清单，使用返回的版本提交。跨多个文件的批量上传可能只完成一部分，应按回执逐项核对。
@@ -49,3 +51,91 @@ const project = await readSkillContent("Print Seed 共享工作区", "assets/cat
 ## 验收
 
 用两个账号分别读取同一测试资源，检查首次下载、再次读取的 `cacheHit`、版本变化和撤权结果。用两个工程、不同 `--actor` 验证独立修改可并行，同一对象的旧版本被拒绝。本机缓存损坏应重新下载，不能改变远程原件。
+
+## 统一内容接口
+
+`CAPSULE_SKILL_SDK` 和 `CAPSULE_CLIENT_CLI` 均导出 `createSkillClient({scope, incarnation})`。省略参数时访问外层库。内部库按宿主及身份分别创建实例。已有 `openSkill` 的命令执行与协作接口保持不变。
+
+```js
+const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK);
+const capsule = createSkillClient();
+const page = await capsule.list("/品牌图文工作流/品牌素材库", { limit: 50 });
+const text = await capsule.readText("产品说明.md");
+const bytes = await capsule.open("产品说明.md", { entry: "assets/封面.jpg" });
+```
+
+- `list(path, options)` 也接受 `list({ name, limit, offset })`，自动定位该名称的挂载位置。查询下一页用返回的 `path` 和 `nextOffset`。按需调用 `search({path, kind, query, text, offset, limit})`。同页再次读取返回独立副本，`sessionHit` 为 true 表示直接复用当前会话。只在展开对应目录后请求下一层。
+- `open` 返回 Buffer，`readText` 严格解码 UTF-8。单文件或默认正文省略 `entry`，附件指定原生相对路径。两者与下方派生接口支持 `signal`、`fresh`、`expectedToken` 和清单上的 `commit`。内容和单项派生结果的缓冲上限均为 16 MiB。大文件使用下文的流式接口。
+- 已核对的清单页或直接读取的版本最多复用 60 秒，切换卡片不会延期。期间远端修改和撤权可能尚未反映。手动刷新或提交成功后调用 `capsule.invalidate()`。需即时核对时传 `fresh: true`，需固定操作版本时传 `expectedToken`。遇到 409 或 `PREVIEW_CHANGED` 时重读目录或原件再选择。不要用过期结果授权写入。
+
+### 按清单复用不可变附件
+
+适用于媒体和大段文字按摘要命名、多个工程共用同一 Cap 的场景。每次需要核对协作版本时调用 `stat`，与读取清单及附件共用一个客户端。下例中的 `manifest.images` 是示例 Skill 自己的清单格式。
+
+```js
+const workspace = createSkillClient({ scope, incarnation });
+const head = await workspace.stat(name);
+const manifest = JSON.parse(await workspace.readText(name, {
+  entry: "assets/catalog.json", expectedToken: head.token,
+}));
+const { sha256 } = manifest.images[selectedId];
+const source = { entry: `assets/blobs/${sha256}.bin`, sha256, commit: head.commit };
+await workspace.withImmutable(name, source, response => saveStream(response.body));
+const thumbnail = await workspace.cache.getOrCreate({
+  source: name, ...source, operation: "thumbnail", version: 1, params: { width: 160 },
+  createFromStream: response => resizeToWebp(response.body, 160),
+});
+```
+
+- `stat(name, {signal})` 每次联网核对版本、作用域和读取权限，返回服务端记录并登记本次提交。已核验的 `list`、`search` 也可提供提交号。未经该会话核验的提交号不能授权缓存读取。有效期最多 60 秒。协作应用应保留自己的更短刷新周期、写前核对及冲突处理。
+- Skill 须从该提交的清单选出具体对象和变体，校验引用，并在返回前检查是否被并发改名、删除或替换。文件名是 64 位小写十六进制 SHA-256，可带扩展名。传 `sha256` 和 `commit` 后，已核验的同库同路径同内容可跨提交复用，其他路径和可变文件沿用常规接口。禁止用浏览器传入的任意摘要或路径替代清单。版本变化后先重读清单再选择。
+- `withImmutable(name, options, consume)` 完整校验后将 Response 交给回调，在回调内消费流并返回结果。单件上限 8 GiB。小件可用 `open(name, options)` 或 `readText`，缓冲上限仍为 16 MiB。不可变读取不组合 `fresh`、`expectedToken` 或 `range`，逐次核权、媒体片段用 `withSkillContentStream`。
+- 可传 `local: async ({signal}) => bytes` 在未命中时提供已有 Buffer 或 Uint8Array。无副本时返回 undefined。摘要不符时按当前授权获取远端内容，读取错误直接报告。SDK 不会删除或改写原有工作文件。
+- 派生接口使用相同的 `entry`、`commit` 和 `sha256`，命中时无需打开原件。缺失时选择 `create` 接受小件 Buffer，或 `createFromStream(response, {signal})` 流式处理。派生输出仍限 16 MiB。
+
+### 接入现有 Skill 页面
+
+在 Skill 后端选定素材后调用 `await capsule.previewUrl(row.name, {commit: row.commit})`，将返回的相对路径交给图片、音频或视频元素。附件支持 `entry`。从包内取缩略图时传 `thumbnail: {root, entry}`，由后端选定该路径。先用同一实例的 `list` 或 `search` 取得提交号可以省去单项查询。单独按名称生成地址时会核对该 Cap。
+
+```js
+// 放在已有回环服务核对 Host、GET 和本次会话随机路径前缀之后。
+const key = req.url.slice(prefix.length);
+if (key.startsWith("media/")) return await capsule.servePreview(req, res, key);
+```
+
+客户端只响应当前实例登记的媒体，最多保留 4096 个地址。切换账号、关闭进程或换版后重新取得地址。页面仅负责展示，浏览器无须保存索引或缓存副本。播放器请求片段时先尝试已缓存的完整原件，缺失时按实际 Range 传输。下载使用严格核权的原件接口。
+
+### 派生缓存
+
+```js
+const headings = await capsule.cache.getOrCreate({
+  source: "产品说明.md", operation: "headings", version: 1, params: { level: 2 },
+  create: bytes => bytes.toString("utf8").split("\n").filter(s => s.startsWith("## ")).join("\n"),
+});
+```
+
+返回 Buffer。仅在 Skill 运行环境中使用，调用时沿用创建客户端时的作用域。缓存键包含登录身份摘要、Skill、服务端、作用域、来源 Cap、原生路径、原件 ETag、操作名、处理版本和 JSON 参数。对象键排序，数组保留顺序。处理逻辑变动时递增版本。命中时跳过计算，缺失时调用 `create(bytes, {signal})`，可同步或异步返回字符串、Buffer 或 Uint8Array。
+
+只传入可安全重复执行的本地纯函数。派生结果和原件共用 100 GB，可随时被回收。禁止在回调中提交收费请求或写入业务数据。草稿、唯一产出和回执需独立保存。
+
+## 目录与预览会话
+
+所有 Node.js Skill 均可从同一个宿主入口导入以下接口。启动时只读直属目录，在用户选到具体内容后才取预览。按浏览会话创建实例并复用，切换卡片时保留原列表。以下示例在用户选中单文件图片后读取预览。
+
+```js
+import { pathToFileURL } from "node:url";
+const sdk = await import(pathToFileURL(process.env.CAPSULE_CLIENT_CLI).href);
+const view = sdk.createSkillPreviewSession();
+const page = await view.readSkillDirectory({ path: "/", limit: 50, offset: 0 });
+
+async function previewImage(row, signal) {
+  return view.withPreview(row.name, undefined, { commit: row.commit, signal },
+    async response => Buffer.from(await response.arrayBuffer()));
+}
+```
+
+- `readSkillDirectory({path, limit, offset, signal})` 返回 `items`、`total`、`nextOffset`、`path`、`cacheHit`。用 `name` 代替 `path` 时优先核对上次可见位置，失效后重新定位。翻页固定返回的 `path`，用 `nextOffset` 续查，直到它为 null。每次显式查询都会联系服务端，只有收到匹配的 304 才标记命中。
+- `view.searchSkillCapsules({path, kind, query, text, limit, offset, signal})` 按页搜索。旧服务端的目录项缺少 `commit` 时，用同一会话在选中的末级分类搜索，取结果的名称与提交号。独立导出的 `readSkillDirectory`、`searchSkillCapsules` 和 `whereSkillCapsule(name, options)` 可用于普通查询，均可指定 `scope`、`incarnation`。独立查询不授予会话预览权限。
+- `createSkillPreviewSession({scope, incarnation})` 固定作用域。只有本实例查到且含提交号的条目可传给 `withPreview(name, entry, {commit, range, signal, thumbnail}, consume)`。附件传原生路径，单文件传 undefined。播放时可传单段 `range` 如 `bytes=0-65535`，在回调内消费 `response.body`。避免把整段音视频读入内存。可用 `thumbnail: {root, entry}` 读取当前 Skill 包内缩略图，路径由 Skill 后端确定，云附件仍核对包版本和摘要。
+- 每页权限和版本自查询起最多复用 60 秒，切换卡片不会延长。期内已缓存的预览可能暂时反映旧权限或旧内容。到期后下次读取合并同页核对。用户刷新、写入成功后调用 `view.invalidate()` 并重读列表。收到 `PREVIEW_CHANGED` 或 `CONTENT_VERSION_CHANGED` 时重新选择版本。鉴权失败或复核失败时停止展示，不能改用旧文件。
+- 下载、导出、需即时核权的读取使用 `withSkillContentStream(name, entry, {expectedToken, range, signal, scope, incarnation}, consume)` 或 `readSkillContent`。流式接口每次联网，单段范围按请求传输。回调只转发必要的内容和范围响应头，不向浏览器转发版本令牌。旧版客户端缺少新导出时使用原有逐次核验方式。

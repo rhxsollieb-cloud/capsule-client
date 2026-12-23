@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ContentCache } from "../src/cache/content-store.mjs";
+import { ContentCache, derivedEntry } from "../src/cache/content-store.mjs";
 import { manageCache } from "../src/cache/management.mjs";
 import { clientPaths } from "../src/storage/paths.mjs";
 import { withClientDatabase } from "../src/storage/database.mjs";
@@ -59,6 +59,54 @@ test("原件缓存默认 100 GB，CLI 和 UI 使用同一预览版本、上限�
   await assert.rejects(ui({ limitGB: -1 }), /整数/);
   for (const dir of ["cache", "skills", "runs", "scopes"])
     assert.equal(await readFile(join(home, dir, "keep"), "utf8"), "user");
+});
+
+test("CLI 和工作台共用互斥的缓存分类，迁移、清空和旧版媒体统计与总用量一致", async t => {
+  const { cli, ui, cache, put, moveTo } = await fixture(t);
+  const empty = await cli();
+  const thumb = cache.identity("示例素材库", "thumb/示例.JPG");
+  await put(thumb, Buffer.alloc(9));
+  await put(thumb, Buffer.alloc(2));
+  await put(cache.identity("场景.heic"), Buffer.alloc(3));
+  await put(cache.identity("教程", "assets/演示.mp4"), Buffer.alloc(4));
+  await put(cache.identity("配乐", "素材/伴奏.FLAC", { prefix: "示例", incarnation: "1" }), Buffer.alloc(5));
+  await put(cache.identity("脚本.png", "assets/附件.jpg/正文.txt"), Buffer.alloc(6));
+  await put(cache.identity("jpg"), Buffer.alloc(7));
+  await put(cache.identity("产品.md"), Buffer.alloc(8));
+  await put(cache.identity("配置", "settings.JSON"), Buffer.alloc(9));
+  await put(cache.identity("资料", "说明.PDF"), Buffer.alloc(10));
+  await put(cache.identity("清单.xlsx"), Buffer.alloc(11));
+  await put(cache.identity("合同.docx"), Buffer.alloc(12));
+  const key = createHash("sha256").update("derived-preview").digest("hex");
+  await put({ name: "场景.heic", entry: derivedEntry, key, file: key + ".bin" }, Buffer.alloc(13));
+  await put(cache.identity("配置", "derived"), Buffer.alloc(14));
+  const expected = {
+    image: { entries: 2, usedBytes: 5 },
+    video: { entries: 1, usedBytes: 4 },
+    audio: { entries: 1, usedBytes: 5 },
+  };
+  const state = await cli();
+  assert.deepEqual(state.mediaByExtension, expected);
+  assert.deepEqual(state.byCategory, {
+    ...expected,
+    text: { entries: 3, usedBytes: 23 },
+    document: { entries: 3, usedBytes: 33 },
+    derived: { entries: 1, usedBytes: 13 },
+    other: { entries: 2, usedBytes: 21 },
+  });
+  for (const metric of ["entries", "usedBytes"])
+    assert.equal(Object.values(state.byCategory).reduce((total, item) => total + item[metric], 0), state[metric]);
+  const moved = await ui({ moveTo });
+  assert.deepEqual(moved.byCategory, state.byCategory);
+  assert.deepEqual(moved.mediaByExtension, expected);
+  const preview = await ui({ clear: true, dryRun: true });
+  assert.deepEqual(preview.mediaByExtension, expected);
+  assert.deepEqual(preview.byCategory, state.byCategory);
+  assert.equal(preview.removeBytes, state.usedBytes);
+  const cleared = await cli("--clear", "--revision", String(preview.revision));
+  assert.deepEqual(cleared.mediaByExtension, empty.mediaByExtension);
+  assert.deepEqual(cleared.byCategory, empty.byCategory);
+  assert.equal(cleared.entries, 0);
 });
 
 test("移动后已有客户端实例和新进程共用位置，可断开重连和迁回，预览无复制", async t => {

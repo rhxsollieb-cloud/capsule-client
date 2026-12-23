@@ -6,7 +6,12 @@ import { configuredConnection } from "../operations/auth.mjs";
 import { renewProjectLogin } from "../connection/project-login.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 
-async function withSkillApi(env, scope, incarnation, operation) {
+export async function withSkillApi(env, { scope, incarnation, signal }, operation) {
+  signal?.throwIfAborted();
+  if (scope !== undefined) {
+    scope = capsuleName(scope);
+    incarnation ??= env.CAPSULE_SCOPE_INCARNATION;
+  } else if (incarnation !== undefined) throw new Error("内部库身份必须与宿主 scope 一起提供");
   const mode = env.CAPSULE_SKILL_MODE ?? "remote";
   if (!["local", "remote"].includes(mode) || (env.CAPSULE_LOCAL_WORKSPACE !== undefined && mode !== "local"))
     throw new Error("Skill 运行模式不匹配");
@@ -22,32 +27,22 @@ async function withSkillApi(env, scope, incarnation, operation) {
 }
 
 // A pinned scope is checked by both peers on the stat request itself.
-export function statSkillCapsule(name, { scope, incarnation, signal } = {}) {
+export function statSkillCapsule(name, options = {}) {
   name = capsuleName(name);
-  if (scope !== undefined) {
-    scope = capsuleName(scope);
-    incarnation ??= process.env.CAPSULE_SCOPE_INCARNATION;
-  } else if (incarnation !== undefined) throw new Error("内部库身份必须与宿主 scope 一起提供");
-  return withSkillApi(process.env, scope, incarnation, api =>
-    api.json(api.path(name), "GET", undefined, {}, { signal }));
+  return withSkillApi(process.env, options, api =>
+    api.json(api.path(name), "GET", undefined, {}, { signal: options.signal }));
 }
 
 // Share only concurrent reads under the same credentials and version guard.
 // The normal client cache owns persistent bytes, validation and eviction.
-export function createSkillReader(env = process.env) {
+export function createSkillReader(env) {
   const pending = new Map();
   return async function readSkillContent(name, entry, { scope, incarnation, expectedToken, signal } = {}) {
     signal?.throwIfAborted();
     name = capsuleName(name);
     if (entry !== undefined) entry = entryPath(entry);
-    if (scope !== undefined) {
-      scope = capsuleName(scope);
-      incarnation ??= env.CAPSULE_SCOPE_INCARNATION;
-    } else if (incarnation !== undefined) {
-      throw new Error("内部库身份必须与宿主 scope 一起提供");
-    }
     expectedToken = expectedContentToken(expectedToken);
-    return withSkillApi(env, scope, incarnation, api =>
+    return withSkillApi(env ?? process.env, { scope, incarnation, signal }, api =>
       readWithApi(api, name, entry, { expectedToken, signal }));
   };
 

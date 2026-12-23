@@ -1,9 +1,12 @@
+import { readDirectoryPage } from "../cache/directory.mjs";
 import { capsuleName } from "../system/paths.mjs";
 import { virtualPath } from "./mounts.mjs";
 
 export const overview = (api) => api.json("/api/overview");
-export const whereCapsule = (api, name, page = {}) => api.json(api.path(capsuleName(name), "positions", page));
-export const searchCapsules = (api, input = {}) => api.json(api.query("/api/search", { ...input, path: virtualPath(input.path || "/") }));
+export const whereCapsule = async (api, name, page = {}, options) =>
+  (await readDirectoryPage(api, api.path(capsuleName(name), "positions", page), options)).page;
+export const searchCapsules = (api, input = {}, options) =>
+  api.json(api.query("/api/search", { ...input, path: virtualPath(input.path || "/") }), "GET", undefined, {}, options);
 
 const scanPages = 20;
 const scanFileChars = 2 * 1024 * 1024;

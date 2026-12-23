@@ -1,25 +1,17 @@
 import { mkdir, mkdtemp, open, rm } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { basename, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { uiError } from "./errors.mjs";
 import { leasedApi } from "../operations/leases.mjs";
 import { capsuleArchive, markdownFilename } from "../operations/capsule-archive.mjs";
-import { assertContentVersion, expectedContentToken, revalidatedContent } from "../cache/content.mjs";
+import { expectedContentToken } from "../cache/content.mjs";
+import { readOriginal } from "../operations/original.mjs";
+import { mediaType } from "../operations/media-types.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
 
-const previewTypes = new Map([
-  [".jpg", "image/jpeg"], [".jpeg", "image/jpeg"], [".png", "image/png"],
-  [".gif", "image/gif"], [".webp", "image/webp"], [".avif", "image/avif"],
-  [".mp4", "video/mp4"], [".webm", "video/webm"], [".mov", "video/quicktime"],
-  [".mp3", "audio/mpeg"], [".wav", "audio/wav"], [".ogg", "audio/ogg"],
-  [".m4a", "audio/mp4"], [".txt", "text/plain; charset=utf-8"],
-]);
-
-export function mediaType(filename) {
-  return previewTypes.get(extname(filename).toLowerCase());
-}
+export { mediaType, readOriginal };
 
 function target(url) {
   try {
@@ -90,20 +82,6 @@ async function pipeMedia(request, response, url, api, signal) {
   response.writeHead(source.status, headers);
   if (source.status === 304 || request.method === "HEAD") { await source.body?.cancel(); response.end(); }
   else await pipeline(Readable.fromWeb(source.body), response, { signal });
-}
-
-// Range and browser validators go directly to the authority, without a full-file prefetch.
-export async function readOriginal(api, request, { name, entry, expectedToken, signal }) {
-  const conditionals = Object.fromEntries(["range", "if-range", "if-match", "if-none-match"]
-    .filter((header) => request.headers[header] !== undefined).map((header) => [header, request.headers[header]]));
-  const source = request.method === "HEAD" || Object.keys(conditionals).length
-    ? await api.response(api.path(name, "content", { entry }), {
-      method: request.method, headers: conditionals, signal,
-    }, { allowNotModified: Boolean(request.headers["if-none-match"]) })
-    : (await revalidatedContent(api, name, entry, { allowStreaming: true, signal, expectedToken })).response;
-  await assertContentVersion(source, expectedToken);
-  if (!source.body && source.status !== 304 && request.method !== "HEAD") throw uiError("原件内容为空", 502);
-  return source;
 }
 
 export async function uploadMedia(request, url, api, maximum) {

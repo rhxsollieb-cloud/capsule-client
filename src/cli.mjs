@@ -18,6 +18,10 @@ import { boundedResult, machineError, prepareOutput, printResult } from "./comma
 export { dispatch };
 export { atomicBatchFits } from "./commands/put-batch.mjs";
 export { readSkillContent, statSkillCapsule } from "./skills/remote.mjs";
+export { createSkillClient } from "./skills/client.mjs";
+export { readSkillDirectory, whereSkillCapsule, searchSkillCapsules } from "./skills/directory.mjs";
+export { createSkillPreviewSession } from "./skills/previews.mjs";
+export { withSkillContentStream } from "./skills/stream.mjs";
 export { readSkillAsset } from "./skills/assets.mjs";
 
 export async function main(argv = process.argv.slice(2), env = process.env, io = process) {

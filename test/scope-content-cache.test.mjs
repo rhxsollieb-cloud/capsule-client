@@ -19,7 +19,7 @@ test("内部库和外层原件共享全局 LRU 额度，身份隔离不额外扩
   t.after(() => rm(home, { recursive: true, force: true }));
   const config = { serverUrl: "https://scope.invalid", home };
   assert.deepEqual(new ContentCache(config).limits, {
-    fileBytes: 16 * 1024 * 1024, totalBytes: 100_000_000_000, entries: 1_000_000,
+    fileBytes: 16 * 1024 * 1024, streamBytes: 8 * 1024 ** 3, totalBytes: 100_000_000_000, entries: 1_000_000,
   });
   const cache = new ContentCache(config, { fileBytes: 4, totalBytes: 8, entries: 2 });
   const outer = cache.identity("sample");

@@ -9,7 +9,7 @@ Windows 使用 Node.js 24 与 Git for Windows，在 PowerShell 中运行同一�
 
 ## 安装与连接
 
-v0.5.0 起，原件缓存默认上限 100 GB。用知识库菜单「原件缓存管理」或 `capsule cache` 查看、调节和迁移。仅管理可重新下载的原件，保留工程、草稿、Git 同步仓库和运行资料。详见[缓存容量与位置](docs/content-cache.md#容量与位置)。
+原件和可重新生成的 Skill 派生结果共用默认 100 GB 缓存。用知识库菜单「原件缓存管理」或 `capsule cache` 查看分类用量、调节和迁移。工程、草稿、Git 同步仓库和运行资料独立保存。详见[缓存容量与位置](docs/content-cache.md#容量与位置)。
 
 v0.4.0 起，在线工作台会提示官方主分支更新。知识库菜单可手动检查，CLI 使用 `capsule client-updates`。保存工作并重启工作台后，符合条件的 Git 安装可自动更新。详见[更新通知和安装方式](docs/team-onboarding.md#客户端自动更新)。
 
@@ -127,6 +127,8 @@ guide读取随包说明；health、stat、search、activity等查询实际服务
 重复同步复用本地完整提交，跨进程等待同一缓存锁；新版本可通过增量bundle减少旧历史和媒体的重复传输。changed表示本地checkout是否切换，不等于是否下载。缓存、注册Skill和独立运行副本各有生命周期；失败、锁异常和SQLite发布边界见[缓存架构](docs/architecture.md#同步与运行)。
 
 CLI get、Office预览和工作台小原件共用有界原件缓存，每次条件重验身份及ETag，未变字节不重复下载；大媒体继续流式Range读取。后台纯查询暂停、未变详述不重取，租约与保存确认继续运行。容量、回收和计数验证见[原件缓存与流量](docs/content-cache.md)。
+
+所有胶囊的 `ls`、`where` 使用[目录分页缓存](docs/content-cache.md#分层目录与预览)。Node.js Skill 可用 [`createSkillClient`](docs/skill-sdk.md#统一内容接口) 查询目录，读取文字、图片和附件，提供本地预览地址，缓存可重复计算的派生结果。浏览时按页核对权限和版本，最多复用 60 秒。
 
 CLI 确认写入后，会自动刷新此服务端、此胶囊已有的原件缓存和已同步的 Git 工作树。没有缓存时不会主动下载副本。遇到本地改动或网络故障，已成功的写入仍返回原回执，另附 `cacheWarnings`。保留本地改动后按需执行 `sync` 或重新读取，避免重复提交。需要离线文件时用 `get` 导出，后续提交不会改动导出的文件。详见[写入后刷新](docs/content-cache.md#cli-写入后刷新)。
 

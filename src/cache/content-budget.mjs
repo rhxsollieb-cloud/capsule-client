@@ -1,7 +1,9 @@
 import { statfsSync } from "node:fs";
 
 export const GB = 1_000_000_000;
-export const contentLimits = Object.freeze({ fileBytes: 16 * 1024 * 1024, totalBytes: 100 * GB, entries: 1_000_000 });
+export const contentLimits = Object.freeze({
+  fileBytes: 16 * 1024 * 1024, streamBytes: 8 * 1024 ** 3, totalBytes: 100 * GB, entries: 1_000_000,
+});
 
 export function initializeBudget(db) {
   if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='content_budget'").get()) return;
