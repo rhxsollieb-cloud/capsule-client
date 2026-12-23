@@ -186,6 +186,8 @@ node src/cli.mjs entries 商品图册 --directory=
 
 [阅读计划示例](examples/reading-plan/index.html)包含模块脚本、JSON 书单、样式和子页面。用 `node src/cli.mjs import ./examples/reading-plan 阅读计划演示 --kind html` 导入到当前连接的库后，在工作台“全部 cap”打开。每天阅读页数从 20 调到 25 时，预计天数应从 15 变为 12。点击“估算方式”查看子页面。示例不需要额外依赖，导入前请确认目标库和名称。
 
+页面可通过[HTML SDK](docs/html-sdk.md)按授权读取其他胶囊、查询数据库，并在用户逐次确认后写入业务数据。可直接试用[阅读打卡簿示例](examples/html-database/index.html)。
+
 发布前请核对整个目录，确保文件和构建产物均可共享。HTML 目录导入拒绝 `.env` 和除 `.env.example` 以外的 `.env.*` 文件，也不接收 `node_modules` 等本机运行目录。
 
 `html` 需要配套更新服务端和客户端。既有的 text 或 files 胶囊保持原类别，其中的 HTML 仍按源码打开。需要本机 Node.js 后端时请用 [code Skill](docs/skills.md)。

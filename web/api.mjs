@@ -28,6 +28,12 @@ export function isSessionFailure(error) {
   return error?.status === 401 || error?.status === 403 && /本地会话已失效/u.test(error.message || "");
 }
 
+// Bind long-lived UI operations to the original connection without sharing the session value.
+export function sessionGuard() {
+  const original = csrfToken;
+  return () => original === csrfToken;
+}
+
 export function connectionStatus() {
   return fetch("/ui/auth/status", { cache: "no-store" }).then(payload);
 }

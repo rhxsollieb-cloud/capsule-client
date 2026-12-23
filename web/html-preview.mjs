@@ -1,4 +1,5 @@
 import { action } from "./api.mjs";
+import { attachHtmlAccess } from "./html-access.mjs";
 import { button, node, replace, shortCommit } from "./dom.mjs";
 import { canEdit } from "./permissions.mjs";
 
@@ -48,6 +49,9 @@ export class HtmlPreview {
       frame.title = name + " · " + this.entry;
       frame.setAttribute("sandbox", "allow-scripts");
       frame.referrerPolicy = "no-referrer";
+      this.stopAccess = attachHtmlAccess(frame, {
+        id: preview.id, source: name, entry: this.entry, commit: this.commit, draft: Boolean(this.draft),
+      });
       frame.src = preview.url;
       replace(this.stage, frame);
       this.timer = setInterval(() => this.renew(), 5 * 60 * 1000);
@@ -70,7 +74,10 @@ export class HtmlPreview {
       if (this.destroyed) return;
       this.renewError = error;
       this.showNotice();
-      if ([401, 403, 410].includes(error.status)) clearInterval(this.timer);
+      if ([401, 403, 410].includes(error.status)) {
+        clearInterval(this.timer);
+        this.stopAccess?.();
+      }
     }
   }
 
@@ -121,6 +128,7 @@ export class HtmlPreview {
     this.destroyed = true;
     globalThis.window?.removeEventListener("pagehide", this.onHide);
     clearInterval(this.timer);
+    this.stopAccess?.();
     this.frame?.remove();
     release(this.id);
   }

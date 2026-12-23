@@ -44,6 +44,7 @@ const allowed = {
   "html-open": ["name", "entry", "token", "body"],
   "html-close": ["id"],
   "html-renew": ["id"],
+  "html-check": ["id"],
   "office-status": [],
   "office-open": ["name", "entry", "token", "mode"],
   "office-session": ["id"],
@@ -112,6 +113,7 @@ export async function performAction(api, input, { skills, lease, signal, preview
   if (action === "html-open") return previews.open(api, parentOrigin, value, signal);
   if (action === "html-close") return previews.release(value.id);
   if (action === "html-renew") return previews.renew(value.id);
+  if (action === "html-check") return previews.check(value.id);
   if (action === "run-space") {
     if (api.scope) throw uiError("运行空间仅在外层工作台提供", 403);
     const { runSpace } = await import("../runtime/work-space.mjs");

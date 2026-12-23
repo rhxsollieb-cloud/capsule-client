@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阅读打卡簿</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: clamp(16px, 5vw, 64px);
+      color: #183c34;
+      background: #f0f3ea;
+      font: 16px/1.65 system-ui, sans-serif;
+    }
+    main {
+      margin: auto;
+      max-width: 32rem;
+      padding: clamp(20px, 6vw, 44px);
+      background: #fffef8;
+      border: 1px solid #d3dbcd;
+      border-radius: 18px;
+      box-shadow: 0 12px 28px #203c2810;
+    }
+    h1 { margin: 0; font: bold 2rem/1.4 serif; }
+    p, label { font-size: .92rem; }
+    p { margin: .5rem 0 1.4rem; }
+    label { font-weight: 600; }
+    .controls { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .4rem; }
+    input, button {
+      font: inherit;
+      padding: .6rem .9rem;
+      border-radius: 8px;
+      border: 1px solid #91a499;
+      background: white;
+      color: inherit;
+    }
+    input { min-width: 0; flex: 1 1 12rem; }
+    button { cursor: pointer; font-weight: 600; }
+    button:disabled { opacity: .52; cursor: default; }
+    :focus-visible { outline: 3px solid #bc6909; outline-offset: 3px; }
+    .ledger { text-align: center; margin: 2rem 0 1.2rem; padding: 1.4rem; border-block: 1px dashed #b9c6b9; }
+    #total { display: block; font: 600 4.5rem/1.2 system-ui; font-variant-numeric: tabular-nums; }
+    #add { width: 100%; background: #14604d; border-color: #14604d; color: white; }
+    #status, #receipt { overflow-wrap: anywhere; margin: .8rem 0 0; }
+    #receipt { font-size: .8rem; color: #4e655e; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>阅读打卡簿</h1>
+    <p>每次打卡会在数据库中新增一条记录。所有读者共用同一个累计数。</p>
+    <label for="database">数据库胶囊名称</label>
+    <div class="controls">
+      <input id="database" placeholder="输入已建表的数据库名称" autocomplete="off">
+      <button id="read" disabled>读取记录</button>
+    </div>
+    <div class="ledger">累计打卡次数 <output id="total">—</output></div>
+    <button id="add" disabled>打卡一次</button>
+    <p id="status" role="status">请先读取记录。工作台会在每次写入前请你确认。</p>
+    <p id="receipt"></p>
+  </main>
+  <script src="./__capsule__/sdk.js"></script>
+  <script>
+    const database = document.getElementById("database");
+    const read = document.getElementById("read");
+    const add = document.getElementById("add");
+    const total = document.getElementById("total");
+    const message = document.getElementById("status");
+    const receipt = document.getElementById("receipt");
+    let busy = false;
+    let baseline;
+    let pending;
+
+    function updateControls() {
+      database.disabled = busy || Boolean(pending);
+      read.disabled = busy || !window.capsule || !database.value.trim();
+      read.textContent = pending ? "核对记录" : "读取记录";
+      add.disabled = busy || Boolean(pending) || !baseline;
+    }
+
+    database.addEventListener("input", () => {
+      baseline = undefined;
+      total.textContent = "—";
+      receipt.textContent = "";
+      message.textContent = "请读取这个数据库的记录。";
+      updateControls();
+    });
+
+    async function refresh(name) {
+      baseline = undefined;
+      total.textContent = "—";
+      message.textContent = "正在查询记录…";
+      const result = await window.capsule.query(name, {
+        sql: "SELECT COUNT(*) AS total, COUNT(CASE WHEN checkin_id = ? THEN 1 END) AS found FROM html_reading_checks",
+        parameters: [pending?.id ?? ""],
+      });
+      const row = result.items[0];
+      total.textContent = String(row.total);
+      if (pending && row.found !== 1) {
+        message.textContent = "暂未查到本次记录。请检查原事件和版本，勿重复打卡。";
+        return;
+      }
+      message.textContent = pending ? "已核对本次打卡，累计次数已刷新。" : "已读取当前记录。";
+      pending = undefined;
+      baseline = { name, token: result.token };
+    }
+
+    async function run(record) {
+      if (busy || (record && (!baseline || pending))) return;
+      busy = true;
+      updateControls();
+      try {
+        const name = database.value.trim().normalize("NFC");
+        if (record) {
+          const previous = baseline;
+          baseline = undefined;
+          if (previous.name !== name) throw new Error("数据库已改变，请重新读取。");
+          const id = Array.from(crypto.getRandomValues(new Uint8Array(16)),
+            value => value.toString(16).padStart(2, "0")).join("");
+          pending = { id };
+          receipt.textContent = "打卡编号 " + id;
+          message.textContent = "请在工作台核对数据库和写入内容。";
+          try {
+            const result = await window.capsule.write(name, {
+              token: previous.token,
+              statements: [{ sql: "INSERT INTO html_reading_checks(checkin_id) VALUES (?)", parameters: [id] }],
+            });
+            if (result.eventId) receipt.textContent += " · 事件 ID " + result.eventId;
+          } catch (error) {
+            if (error.eventId) receipt.textContent += " · 事件 ID " + error.eventId;
+            if (!error.uncertain) pending = undefined;
+            throw error;
+          }
+        }
+        await refresh(name);
+      } catch (error) {
+        if (pending) {
+          message.textContent = "本次打卡还需核对。请按编号核对记录或查询原事件，勿重复提交。" + error.message;
+        } else if (error.code === "HTML_ACCESS_DENIED") {
+          message.textContent = "本次操作未获授权。若拒绝了读取，请在工作台重新打开预览。";
+        } else {
+          message.textContent = error.message + " 请核对库名、建表步骤和当前版本，再读取记录。";
+        }
+      } finally {
+        busy = false;
+        updateControls();
+      }
+    }
+
+    read.addEventListener("click", () => run(false));
+    add.addEventListener("click", () => run(true));
+    if (!window.capsule) {
+      database.disabled = true;
+      message.textContent = "请将本页导入 HTML 胶囊，在支持 SDK 的工作台中打开预览。";
+    }
+  </script>
+</body>
+</html>

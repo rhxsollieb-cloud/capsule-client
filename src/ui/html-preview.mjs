@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname } from "node:path";
 import { Readable } from "node:stream";
@@ -11,6 +12,7 @@ import { mediaType, readOriginal } from "./media.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
 
 const lifetime = 30 * 60 * 1000;
+const sdkFile = new URL("./html-sdk.js", import.meta.url);
 const resourceTypes = new Map([
   [".css", "text/css; charset=utf-8"], [".js", "text/javascript; charset=utf-8"],
   [".mjs", "text/javascript; charset=utf-8"], [".json", "application/json"],
@@ -37,13 +39,20 @@ function resourcePath(raw) {
 
 const head = { method: "HEAD", headers: {} };
 
+function checkPage(cap, token) {
+  if (cap.kind !== "html" || cap.permissions?.read === false) throw uiError("仅支持可读的 HTML 胶囊", 403);
+  if (cap.token !== token) throw uiError("页面版本已变化，请核对源码后重新打开。", 409);
+}
+
 async function serve(request, response, view, entry) {
   const reading = browserReadSignal(request, response);
   const signal = AbortSignal.any([reading.signal, view.controller.signal]);
   try {
-    const draft = entry === view.entry ? view.draft : undefined;
+    // Only this exact path is reserved. The script is identical for every preview.
+    const sdk = entry === "__capsule__/sdk.js";
+    const local = sdk ? await readFile(sdkFile, { signal }) : entry === view.entry ? view.draft : undefined;
     // Even a local draft must still refer to an accessible original of the same version.
-    const source = await readOriginal(view.api, draft ? head : request, {
+    const source = sdk ? undefined : await readOriginal(view.api, local ? head : request, {
       name: view.name, entry, expectedToken: view.token, signal,
     });
     signal.throwIfAborted();
@@ -53,19 +62,20 @@ async function serve(request, response, view, entry) {
       "Content-Type": type,
       "Content-Security-Policy": view.policy,
       // Opaque sandbox origins need credential-free CORS for modules, fonts and fetch().
-      // Access is scoped by the random path and checked against the authority on every read.
+      // Each cap resource is rechecked against the authority. The SDK is a local static file.
       "Access-Control-Allow-Origin": "*",
       "Permissions-Policy": "camera=(), microphone=(), geolocation=(), display-capture=(), payment=()",
       "X-DNS-Prefetch-Control": "off",
     };
-    if (draft) headers["Content-Length"] = draft.length;
+    if (local) headers["Content-Length"] = local.length;
     else for (const key of ["content-length", "content-range", "accept-ranges", "etag"]) {
       const value = source.headers.get(key);
       if (value !== null && source.status !== 304) headers[key] = value;
     }
-    response.writeHead(source.status, headers);
-    if (request.method === "HEAD" || source.status === 304) response.end();
-    else if (draft) response.end(draft);
+    const status = source?.status ?? 200;
+    response.writeHead(status, headers);
+    if (request.method === "HEAD" || status === 304) response.end();
+    else if (local) response.end(local);
     else await pipeline(Readable.fromWeb(source.body), response, { signal });
   } finally { reading.dispose(); }
 }
@@ -97,8 +107,7 @@ export class HtmlPreviews {
     if (!isHtmlPage("html", entry) || body !== undefined && (typeof body !== "string" || body.includes("\0")))
       throw uiError("预览需要 HTML 页面和有效的文本草稿");
     const cap = await api.json(api.path(name), "GET", undefined, {}, { signal });
-    if (cap.kind !== "html" || cap.permissions?.read === false) throw uiError("仅支持可读的 HTML 胶囊", 403);
-    if (cap.token !== token) throw uiError("页面版本已变化，请核对源码后重新打开。", 409);
+    checkPage(cap, token);
     const original = await readOriginal(api, head, { name, entry, expectedToken: token, signal });
     if (body === "" || body === undefined && original.headers.get("content-length") === "0") return { empty: true };
     const origin = await this.#origin();
@@ -115,10 +124,23 @@ export class HtmlPreviews {
     return { id, url: root + entry.split("/").map(encodeURIComponent).join("/") };
   }
 
-  renew(id) {
+  #active(id) {
     const view = this.#views.get(id);
     if (!view) throw uiError("HTML 预览已结束，请重新打开。", 410);
-    view.timer.refresh();
+    return view;
+  }
+
+  async check(id) {
+    const view = this.#active(id);
+    const cap = await view.api.json(view.api.path(view.name));
+    // The workbench can release the view or switch identity during the lookup.
+    this.#active(id);
+    checkPage(cap, view.token);
+    return { active: true };
+  }
+
+  renew(id) {
+    this.#active(id).timer.refresh();
     return { active: true };
   }
 

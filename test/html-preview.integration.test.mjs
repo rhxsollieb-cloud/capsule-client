@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { ApiClient } from "../src/api/client.mjs";
 import { createUiApplication } from "../src/ui/application.mjs";
@@ -79,12 +80,52 @@ test("HTML 预览通过独立来源提供同一版本的多页面、模块、样
   assert.equal(await (await fetch(draft.url)).text(), "<p>未保存</p>");
   assert.equal((await api.json(api.path(open.name, "read"))).body, files["index.html"]);
   await api.json(api.path(open.name, "write"), "POST", { token: open.token, entry: "data.json", body: "{}" });
+  await action({ action: "html-check", id: preview.id }, 409);
   for (const url of [preview.url, draft.url, root + "data.json", root + "style.css"]) {
     const stale = await fetch(url);
     assert.equal(stale.status, 409);
     assert.match(await stale.text(), /版本/);
   }
   await action(open, 409);
+});
+
+test("HTML SDK 仅通过有效预览地址提供本地脚本，权限变更和关闭期间的检查均拒绝", { skip: missingServer }, async t => {
+  const { api, csrfToken, open, action } = await previewFixture(t);
+  const path = "__capsule__/sdk.js";
+  const { token } = await api.json(api.path(open.name, "write"), "POST", {
+    token: open.token, entry: path, body: "console.log('custom file')",
+  });
+  const { url, id } = await action({ ...open, token });
+  const script = new URL(path, url);
+  const expected = await readFile(new URL("../src/ui/html-sdk.js", import.meta.url), "utf8");
+  for (const method of ["GET", "HEAD"]) {
+    const response = await fetch(script, { method, headers: { Origin: "null" } });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /^text\/javascript/);
+    assert.equal(response.headers.get("content-length"), String(Buffer.byteLength(expected)));
+    assert.equal(response.headers.get("x-capsule-token"), null);
+    assert.equal(response.headers.get("access-control-allow-credentials"), null);
+    const text = await response.text();
+    assert.equal(text, method === "GET" ? expected : "");
+    for (const secret of [csrfToken, api.config.token, token, id]) assert.equal(text.includes(secret), false);
+  }
+  assert.equal((await fetch(new URL("/" + path, url))).status, 404);
+  assert.equal((await fetch(script, { method: "POST" })).status, 405);
+  const check = { action: "html-check", id };
+  assert.deepEqual(await action(check), { active: true });
+  const record = await api.json(api.path(open.name));
+  const revoked = t.mock.method(api, "json", async () => ({ ...record, permissions: { read: false } }));
+  await action(check, 403);
+  revoked.mock.restore();
+  const pending = Promise.withResolvers(), started = Promise.withResolvers();
+  t.mock.method(api, "json", () => { started.resolve(); return pending.promise; });
+  const checking = action(check, 410);
+  assert.equal(await Promise.race([started.promise, checking]), undefined, "检查必须重新读取源 cap");
+  try { await action({ action: "html-close", id }); }
+  finally { pending.resolve(record); }
+  await checking;
+  await action(check, 410);
+  assert.equal((await fetch(script)).status, 404);
 });
 
 test("只有 HTML 类型能申请预览，撤销和身份变更会关闭临时地址", { skip: missingServer }, async t => {

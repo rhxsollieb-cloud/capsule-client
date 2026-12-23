@@ -1,3 +1,4 @@
+import { clearHtmlWriteReports } from "./html-consent.mjs";
 import { action, connectionStatus, initialize, isSessionFailure, readIdentity, rebindSessionUrls } from "./api.mjs";
 import { updateNotices } from "./client-updates.mjs";
 import { parseSkillLocation } from "./skill-location.mjs";
@@ -213,6 +214,10 @@ async function connectNow() {
     shell.setConnection(false, "连接中");
     applyIdentity(null);
     const session = await initialize();
+    if (session.sessionChanged) {
+      workspace.htmlView?.destroy();
+      clearHtmlWriteReports();
+    }
     const status = await connectionStatus();
     if (!status.authenticated) {
       authenticated = false;
