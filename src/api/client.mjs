@@ -36,6 +36,11 @@ export class ApiClient {
     const url = requestTarget(this.config.development?.url || this.config.serverUrl, path);
     const method = (init.method || "GET").toUpperCase();
     authorizeRequest(url, method, headers, { token: this.config.token, leaseProof: this.leaseProof });
+    // Compression at the gateway can change a strong ETag on 200 but leave
+    // the original tag on 304. Pin the representation before scope routing.
+    if ((method === "GET" || method === "HEAD") &&
+        (url.pathname === "/api/mounts" || /^\/api\/capsules\/[^/]+\/(?:positions|content)$/u.test(url.pathname)))
+      headers.set("Accept-Encoding", "identity");
     if (this.scope) routeScope(this.scope, url, headers);
     const mutating = !["GET", "HEAD"].includes(method);
     let response;

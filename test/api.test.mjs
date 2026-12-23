@@ -5,6 +5,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiClient } from "../src/api/client.mjs";
 
+test("目录、位置与原件用同一未压缩表示核对 ETag，不影响搜索和写入", async () => {
+  const encodings = [];
+  const api = new ApiClient({ serverUrl: "https://test" }, async (url, init) => {
+    encodings.push(init.headers.get("Accept-Encoding"));
+    return Response.json({});
+  });
+  await api.response("/api/mounts?path=%2F");
+  await api.response(api.path("素材库", "positions"), { headers: { "If-None-Match": '"previous"' } });
+  await api.response(api.path("素材库", "content", { entry: "a.txt" }));
+  await api.response(api.path("素材库", "content"), { method: "HEAD" });
+  await api.json("/api/search");
+  await api.json("/api/mounts", "POST", {});
+  assert.deepEqual(encodings, ["identity", "identity", "identity", "identity", null, null]);
+});
+
 test("二进制上传下载保持原字节，认证和写入基线分别发送", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "capsule-api-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
