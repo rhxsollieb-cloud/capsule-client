@@ -32,6 +32,33 @@ function outerDrag(transfers, label, fields = {}) {
   return event.dataTransfer.getData("application/x-capsule-external");
 }
 
+test("HTML 拖入 Skill 按版本读取 index.html，拖出时保留 HTML 类型和首页原件", async (t) => {
+  account(t);
+  const transfers = new CapsuleTransfers();
+  const page = { name: "报表", kind: "html", commit: "v1", token: "t1" };
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (url === "/ui/action") return Response.json(page);
+    const query = new URL(url, "http://localhost").searchParams;
+    assert.equal(query.get("entry"), "index.html");
+    assert.equal(query.get("version"), "t1");
+    return new Response("<h1>报表</h1>", { headers: { "X-Capsule-Commit": "v1" } });
+  });
+  const bridge = { async request(method, params) {
+    if (method === "import") return params.file;
+    assert.equal(method, "export");
+    return { name: "报表副本", kind: page.kind, file: params.item.file };
+  } };
+  const file = await transfers.dropFromFrame(outerDrag(transfers, page.name, page), bridge, { path: "/" });
+  assert.equal(file.name, "index.html");
+  assert.equal(await file.text(), "<h1>报表</h1>");
+  const drag = dragEvent();
+  transfers.bindOuter(new EventTarget(), { onExport: (draft) => draft });
+  transfers.beginInternal(drag, bridge, { id: "test", name: "报表副本", kind: page.kind, file });
+  const draft = await transfers.prepareExport(drag.dataTransfer.getData("application/x-capsule-internal"), "/");
+  assert.equal(draft.kind, "html");
+  assert.equal(draft.file, file);
+});
+
 test("拖入只读外层胶囊的指定版本并转交副本，拖拽不能重放", async (t) => {
   account(t);
   const transfers = new CapsuleTransfers();

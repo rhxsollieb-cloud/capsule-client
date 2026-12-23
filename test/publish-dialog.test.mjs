@@ -10,6 +10,7 @@ const record = { name, kind: "image", token: "created-token" };
 function element(tag) {
   return {
     tag, children: [], listeners: new Map(), attributes: {},
+    isConnected: true, classList: { toggle() {} },
     append(...values) { this.children.push(...values); },
     replaceChildren(...values) { this.children = values; },
     setAttribute(key, value) { this.attributes[key] = value; },
@@ -27,7 +28,7 @@ function element(tag) {
   };
 }
 
-function fixture(t, respond, parentPath = null) {
+function dialogFixture(t, respond) {
   const previous = globalThis.document;
   const dialog = element("dialog");
   globalThis.document = { createElement: element, getElementById: () => dialog };
@@ -37,7 +38,8 @@ function fixture(t, respond, parentPath = null) {
   t.mock.method(globalThis, "fetch", async (url, options) => {
     let input;
     if (url.startsWith("/ui/upload?")) {
-      input = { action: "upload", file: options.body, token: options.headers["If-Match"] };
+      input = { action: "upload", file: options.body, token: options.headers["If-Match"],
+        entry: new URL(url, "http://localhost").searchParams.get("entry"), lease: options.headers["X-Capsule-Lease"] };
     } else input = JSON.parse(options.body);
     calls.push(input.action);
     if (input.action === "lease-acquire")
@@ -46,13 +48,62 @@ function fixture(t, respond, parentPath = null) {
     const result = await respond(input);
     return result instanceof Response ? result : Response.json(result);
   });
-  const dialogs = new Dialogs({ onError: assert.fail });
-  dialogs.publishCopy({ parentPath, name, kind: "image", description: "来自本机", file, onPublished: (...args) => published.push(args) });
+  const dialogs = new Dialogs({ onError: assert.fail, onCreated: (...args) => published.push(args) });
+  return { dialogs, dialog, calls, published };
+}
+
+function fixture(t, respond, parentPath = null) {
+  const { dialogs, dialog, calls, published } = dialogFixture(t, respond);
+  dialogs.publishCopy({ parentPath, name, kind: "image", description: "来自本机", file, onPublished: dialogs.onCreated });
   const [form] = dialog.querySelectorAll("form");
   const [nameInput, category, parent] = form.querySelectorAll("input");
   const submit = form.querySelectorAll("button").find(({ type }) => type === "submit");
   return { dialog, form, nameInput, category, parent, submit, calls, published };
 }
+
+test("新建 HTML 保留用户选择的类型，原文件作为 index.html 上传，追加资源不会覆盖首页", async (t) => {
+  const html = new File(["<h1>演示</h1>"], "课程.html", { type: "text/html" });
+  const created = { name: html.name, kind: "html", token: "created" };
+  const saved = { ...created, token: "saved" };
+  const { dialog, dialogs, published, calls } = dialogFixture(t, (input) => {
+    if (input.action === "create") {
+      assert.equal(input.kind, "html");
+      assert.equal(input.name, html.name);
+      return created;
+    }
+    if (input.action === "upload") {
+      assert.equal(input.file, html);
+      assert.equal(input.token, created.token);
+      assert.equal(input.entry, "index.html");
+      assert.equal(input.lease, "lease-test");
+      return saved;
+    }
+    if (input.action === "mount") return { name: input.name, path: input.path };
+    assert.fail(input.action);
+  });
+  dialogs.create();
+  const [form] = dialog.querySelectorAll("form");
+  const [category] = form.querySelectorAll("select");
+  assert.ok(category.children.some((option) => option.value === "html"));
+  category.value = "html";
+  await category.emit("change");
+  const original = form.querySelectorAll("input").find((item) => item.type === "file");
+  original.files = [html];
+  await original.emit("change");
+  await form.emit("submit");
+  assert.deepEqual(calls, ["create", "lease-acquire", "upload", "lease-release", "mount"]);
+  assert.deepEqual(published, [[saved, "/" + html.name]]);
+
+  dialogs.upload(saved, "index.html", assert.fail);
+  const [asset, path] = dialog.querySelectorAll("input");
+  asset.files = [new File(["body {}"], "theme.css")];
+  await asset.emit("change");
+  assert.equal(path.value, "theme.css");
+  path.value = "styles/main.css";
+  await asset.emit("change");
+  assert.equal(path.value, "styles/main.css");
+  dialog.close();
+});
 
 test("发布副本锁定来源类别和原件，未挂载目标明确选择，取消无写入", async (t) => {
   const { dialog, form, category, parent, calls } = fixture(t, () => assert.fail());

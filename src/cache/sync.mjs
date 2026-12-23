@@ -7,11 +7,12 @@ import { capsuleName } from "../system/paths.mjs";
 import { parseSkill, SKILL_DOCUMENT } from "../skills/format.mjs";
 import { withCacheLock } from "./lock.mjs";
 import { findCachedVersion, saveCachedVersion } from "./metadata.mjs";
+import { directoryKinds } from "../../web/capsule-kinds.mjs";
 import {
   inspectOriginals, isMediaCommit, mediaRef, originalsPath, publishOriginals, stageLegacyCandidates, stageOriginals,
 } from "./media-sync.mjs";
 
-const mediaKinds = new Set(["markdown", "files", "image", "audio", "video", "file", "code", "database"]);
+const mediaKinds = new Set([...directoryKinds, "image", "audio", "video", "file"]);
 
 async function exists(path) {
   try {

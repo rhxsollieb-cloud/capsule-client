@@ -14,6 +14,7 @@ const paths = {
   chevron: "m9 5 7 7-7 7",
   text: "M5 3h10l4 4v14H5V3ZM14 3v5h5M8 12h8M8 16h6",
   markdown: "M3 5h18v14H3zM6 15V9l3 3 3-3v6M16 9v6m-2-2 2 2 2-2",
+  html: "M3 4h18v16H3zM3 8h18M6 6h.01M9 6h.01M9 11l-3 3 3 3m6-6 3 3-3 3M13 11l-2 6",
   file: "M5 3h10l4 4v14H5V3ZM14 3v5h5",
   files: "M3 6h7l2 2h9v12H3V6ZM3 6V4h7l2 2",
   directory: "M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z",

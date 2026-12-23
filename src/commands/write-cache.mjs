@@ -1,6 +1,9 @@
 import { refreshExisting } from "../cache/refresh.mjs";
 import { detailsEntry } from "../operations/content.mjs";
 import { machineError } from "./output.mjs";
+import { defaultOriginals } from "../../web/capsule-kinds.mjs";
+
+const defaultEntries = new Set(Object.values(defaultOriginals));
 
 function originals(name, paths) {
   const entries = new Set();
@@ -8,7 +11,7 @@ function originals(name, paths) {
     const entry = path?.normalize("NFC");
     entries.add(entry);
     // Default reads and explicit native filenames have separate cache keys.
-    if (entry === name || entry === "README.md" || entry === "SKILL.md") entries.add(undefined);
+    if (entry === name || defaultEntries.has(entry)) entries.add(undefined);
     if (entry?.startsWith("media/")) entries.add("data.sqlite");
   }
   return { name, entries };

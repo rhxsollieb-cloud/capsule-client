@@ -66,7 +66,7 @@ ONLYOFFICE浏览器地址可在连接页的Office连接设置中修改。服务�
 
 工作台沿用VideoSeed的硬塑料视觉风格，支持亮色和深色主题。知识库与目录内容使用双列导航，中央按类型阅读和编辑，属性按需弹出；内容标题承载保存、文件菜单及活动提示。布局、草稿、并发会话、断链和清除规则见[界面说明](docs/ui.md)。
 
-Markdown目录管理正文与自有附件；Office使用自托管ONLYOFFICE Docs网页编辑DOCX/XLSX/PPTX；SQLite业务表使用Tabulator网格。格式和保存边界分别见[数据规范](docs/data-format.md)、[Office网页编辑](docs/office.md)和[数据库表格](docs/database.md)。
+Markdown 目录管理正文与自有附件。HTML 目录提供带 JavaScript 交互的页面预览。Office使用自托管ONLYOFFICE Docs网页编辑DOCX/XLSX/PPTX；SQLite业务表使用Tabulator网格。格式和保存边界分别见[数据规范](docs/data-format.md)、[Office网页编辑](docs/office.md)和[数据库表格](docs/database.md)。
 
 `npm run ui`先构建本机浏览器依赖，也可单独执行`npm run build:web`。web/vendor/为忽略的生成物，应用依赖不请求CDN。演示数据由独立脚本显式种入，来源、生成方式及重复执行规则见[开发示例](docs/demo-data.md)。
 
@@ -171,6 +171,25 @@ node src/cli.mjs run 求和工具 -- 2 3
 
 Git对象和缓存原件位于cache/，版本元数据、缓存头、Skill登记和运行记录由顶层client.sqlite维护。run从所选提交的独立work副本启动固定CLI，使用持久state；它不复用注册work中的依赖。工作目录、环境和直接CLI调用的区别见[Skill说明](docs/skills.md)。
 
+## HTML 页面
+
+只有一份 HTML 时，使用 `create --kind html --body`。页面引用其他文件时，使用 `import --kind html` 一次导入整个静态站点目录。以下示例分别创建两个胶囊。
+
+```sh
+node src/cli.mjs create 季度简报 --kind html --body ./report.html
+node src/cli.mjs import ./dist 商品图册 --kind html
+node src/cli.mjs read 商品图册
+node src/cli.mjs entries 商品图册 --directory=
+```
+
+导入目录根部必须有 UTF-8 编码的 `index.html`。将脚本、样式、图片、数据和子页面放在同一目录树内，并用相对路径引用，例如 `./assets/app.js`。前端工程应先构建，再导入构建产物。导入不会安装依赖或运行页面脚本。预览方式和限制见[工作台说明](docs/ui.md#html-交互页面)。
+
+[阅读计划示例](examples/reading-plan/index.html)包含模块脚本、JSON 书单、样式和子页面。用 `node src/cli.mjs import ./examples/reading-plan 阅读计划演示 --kind html` 导入到当前连接的库后，在工作台“全部 cap”打开。每天阅读页数从 20 调到 25 时，预计天数应从 15 变为 12。点击“估算方式”查看子页面。示例不需要额外依赖，导入前请确认目标库和名称。
+
+发布前请核对整个目录，确保文件和构建产物均可共享。HTML 目录导入拒绝 `.env` 和除 `.env.example` 以外的 `.env.*` 文件，也不接收 `node_modules` 等本机运行目录。
+
+`html` 需要配套更新服务端和客户端。既有的 text 或 files 胶囊保持原类别，其中的 HTML 仍按源码打开。需要本机 Node.js 后端时请用 [code Skill](docs/skills.md)。
+
 ## 目录导入与大书阅读
 
 ```sh
@@ -180,13 +199,13 @@ node src/cli.mjs import /本地/Skill目录 书籍处理 --kind code
 
 Markdown目录必须包含README.md，配图等自有原件位于assets/；files目录使用说明.md与assets/；code目录包含有效SKILL.md和scripts/cli.mjs。导入前准备干净目录，不包含.git、.env、依赖或本机运行材料。客户端检查来源、创建本机临时未压缩PAX归档、流式上传，服务端一次创建独立cap及初始提交；不覆盖已有名称、不自动挂载或运行。需要系统tar（Windows可使用系统或Git附带版本）；最多2GiB、10000文件，单文件512MiB。具体布局与失败恢复见[导入契约](../capsule-server/docs/import.md)，未知结果先查询目标与原事件，不重放导入。
 
-多份 Markdown、普通文件、Office、媒体、SQLite 或原生目录可用 `import-batch 清单.json --dry-run` 预演，正式提交可用 `--verify --out 回执.json` 保留核对结果。清单可同时指定虚拟挂载。格式与失败恢复见[CLI 工作流程](docs/cli-parity.md#常用流程)。
+多份 Markdown、HTML、普通文件、Office、媒体、SQLite 或原生目录可用 `import-batch 清单.json --dry-run` 预演，正式提交可用 `--verify --out 回执.json` 保留核对结果。清单可同时指定虚拟挂载。格式与失败恢复见[CLI 工作流程](docs/cli-parity.md#常用流程)。
 
 工作台对长文字分页呈现，只渲染当前段及其图片，并支持行号跳转；只在完整载入且满足编辑预算时进入编辑，截断段不能直接保存。Markdown支持经过消毒的原书表格和锚点；附件始终限定当前cap。正文read/details按服务端nextLine续读，大文件本身不限1MiB，单次JSON仍有1MiB预算。全局搜索与query维持原有扫描边界，不能据此宣称已检索全书。
 
 ## 单文件与元数据
 
-单文件可直接按名称get/put；目录型内容使用原生entry。CLI create默认text，图形新建默认Markdown，两者均可显式选kind。Markdown、SQLite媒体区、统一详述来源和Skill形态见[数据规范](docs/data-format.md)，不在cap内建立第二份登记。
+单文件可直接按名称get/put；目录型内容使用原生entry。CLI create默认text，图形新建默认Markdown，两者均可显式选kind。Markdown、HTML、SQLite媒体区、统一详述来源和Skill形态见[数据规范](docs/data-format.md)，不在cap内建立第二份登记。
 
 ## 版本、位置与清除
 

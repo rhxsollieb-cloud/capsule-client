@@ -41,6 +41,9 @@ const allowed = {
   details: ["name", "from", "around", "anchor", "limit"],
   "save-details": ["name", "body", "description", "token"],
   preview: ["name", "entry"],
+  "html-open": ["name", "entry", "token", "body"],
+  "html-close": ["id"],
+  "html-renew": ["id"],
   "office-status": [],
   "office-open": ["name", "entry", "token", "mode"],
   "office-session": ["id"],
@@ -86,7 +89,7 @@ function validatedPath(value, validator) {
   }
 }
 
-export async function performAction(api, input, { skills, lease, signal } = {}) {
+export async function performAction(api, input, { skills, lease, signal, previews, parentOrigin } = {}) {
   if (typeof input.action === "string" && ["lease-status", "lease-acquire", "lease-renew", "lease-release"].includes(input.action))
     return leaseOperation(api, input.action, { ...Object.fromEntries(Object.entries(input).filter(([key]) => key !== "action")), ...(["lease-renew", "lease-release"].includes(input.action) && lease ? { lease } : {}) });
   if (protectedActions.has(input.action) && !(input.action === "office-open" && input.mode === "view")) api = leasedApi(api, lease);
@@ -106,6 +109,9 @@ export async function performAction(api, input, { skills, lease, signal } = {}) 
   if (fields.includes("mountsToken") && (typeof value.mountsToken !== "string" || !value.mountsToken))
     throw uiError("请先读取清除预览取得挂载版本");
   const { action } = input;
+  if (action === "html-open") return previews.open(api, parentOrigin, value, signal);
+  if (action === "html-close") return previews.release(value.id);
+  if (action === "html-renew") return previews.renew(value.id);
   if (action === "run-space") {
     if (api.scope) throw uiError("运行空间仅在外层工作台提供", 403);
     const { runSpace } = await import("../runtime/work-space.mjs");

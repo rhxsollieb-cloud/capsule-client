@@ -7,6 +7,7 @@ import { importBatch } from "../operations/import-batch.mjs";
 import { mountCapsule, virtualPath } from "../operations/mounts.mjs";
 import { runTransfer, transferHooks } from "../../web/transfer-hooks.mjs";
 import { typedRecord } from "./extensions.mjs";
+import { directoryImportKinds } from "../../web/capsule-kinds.mjs";
 
 async function entries(api, source) {
   const rows = [];
@@ -85,7 +86,7 @@ export async function channel(api, registry, input, hooks = []) {
       await materialize(from, original, files, temp);
       await checkSource();
       const kind = original.kind;
-      const data = ["markdown", "code", "files"].includes(kind) ? { directory: temp }
+      const data = directoryImportKinds.includes(kind) ? { directory: temp }
         : { file: join(temp, kind === "database" ? "data.sqlite" : files[0].path) };
       const plan = await planImport([{ ...data, name: target, kind, description: value.description }], temp, { verify: true });
       const receipt = await importBatch(to, plan, { verify: true });

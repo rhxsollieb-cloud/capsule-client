@@ -1,6 +1,9 @@
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { ContentCache, contentLimits, strongContentTag } from "./content-store.mjs";
 import { matchesSyncedBlob, syncedBlob } from "./synced-content.mjs";
+import { pageEntries } from "../../web/capsule-kinds.mjs";
+
+const pagePaths = Object.values(pageEntries);
 
 export function expectedContentToken(value) {
   if (value === undefined) return value;
@@ -71,9 +74,12 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     let existing = await cache?.read(identity, maxBytes, { signal });
     // An entry may have been evicted while the writer waited for this lock.
     if (refreshOnly && !existing) return;
-    if (cache && !existing && (entry === undefined || entry === "README.md")) {
-      const alias = cache.identity(name, entry === undefined ? "README.md" : undefined, api.scope);
-      existing = await cache.read(alias, maxBytes, { signal });
+    if (cache && !existing && (entry === undefined || pagePaths.includes(entry))) {
+      // A possible alias is only a candidate. The requested URL must confirm its ETag.
+      for (const alias of entry === undefined ? pagePaths : [undefined]) {
+        existing = await cache.read(cache.identity(name, alias, api.scope), maxBytes, { signal });
+        if (existing) break;
+      }
     }
     // Scoped Git reuse requires a separate home bound by the scope client.
     const ownCheckout = !api.scope || (api.outer && api.config.home !== api.outer.config.home);

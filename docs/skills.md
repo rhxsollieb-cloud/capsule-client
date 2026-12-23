@@ -161,7 +161,7 @@ iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`
 | `drop-target` / `place` | 可选。拖到协作页面时，宿主交给 Skill iframe 内的落点坐标。`drop-target({point})` 把它转换为 `import` 的目标，返回空值时结束拖放。`place({item,point})` 用现有内部节点完成放置。 |
 | `accept` | 可选。`accept({source,target})` 在下载前检查已核对版本的来源。单原件的 `source` 可包含 `filename`、`mime` 和 `size`。返回 `{accepted,reason?}`，`reason` 可显示在工作台。 |
 | `import` | 接受 `{source,file,target}`。`source` 含名称、类别、简介和提交。`file` 是工作台从该版本读取的 `File`，文件集合和数据库提供来源描述。Skill 决定导入、转换或拒绝。 |
-| `export` | 接受 `{item}`，返回 `{name,kind,description,file}`。Skill 将自定义节点转换为标准胶囊可收录的单原件或 Markdown 正文。工作台打开「发布副本」表单，用户提交后才新建外层胶囊。 |
+| `export` | 接受 `{item}`，返回 `{name,kind,description,file}`。Skill 将自定义节点转换为标准胶囊可收录的单原件、Markdown 正文或 HTML 入口页。工作台打开「发布副本」表单，用户提交后才新建外层胶囊。 |
 | `prepare-leave` | 可选。工作台在切换节点、打开源码或关闭页面时传入 `{reason}`，值为 `switch`、`source` 或 `close`。Skill 返回 `{allowed}`，可要求用户先在页面内保存或放弃草稿。 |
 
 声明后，Skill 可发送 `{type:"capsule:internal:state",dirty,active?}` 同步未保存状态和当前节点。`dirty` 为布尔值。`active` 可传节点描述或 `null`，省略时保留原选中项。
@@ -240,7 +240,7 @@ capsule --local dev "海报工具"
 
 ### 内部库和自定义命令
 
-`capsule --scope "海报工具" help` 列出继承的基础命令。可用 `list`、`stat`、`ls`、`read`、`put`、`mount`、`history` 及数据库等操作。完整类型以 `extensions` 的 native 为准，当前包括 text、image、audio、video、excel、word、file、files、database、code、markdown。内部 Word 和 Excel 支持文件操作，在线 Office 会话由外层管理。权限跟随宿主 Skill，各库独立维护名称、原件、挂载、版本和占用。重命名保留内部库，删除后同名重建会得到新库。内部库不递归创建下一级作用域。
+`capsule --scope "海报工具" help` 列出继承的基础命令。可用 `list`、`stat`、`ls`、`read`、`put`、`mount`、`history` 及数据库等操作。完整类型以 `extensions` 的 native 为准，当前包括 text、image、audio、video、excel、word、file、files、database、code、markdown、html。HTML 的完整目录通过 CLI 或 SDK 的通道复制，页面拖拽只传单个文件。内部 Word 和 Excel 支持文件操作，在线 Office 会话由外层管理。权限跟随宿主 Skill，各库独立维护名称、原件、挂载、版本和占用。重命名保留内部库，删除后同名重建会得到新库。内部库不递归创建下一级作用域。
 
 可在代码根目录添加 `capsule.extensions.json`，上限 64 KiB。省略文件时自动使用标准类型和通用命令。
 

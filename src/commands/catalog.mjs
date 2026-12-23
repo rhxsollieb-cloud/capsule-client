@@ -11,7 +11,7 @@ import { group as leases } from "./catalog/leases.mjs";
 import { group as auth } from "./catalog/auth.mjs";
 import { presentationOptions } from "./catalog/options.mjs";
 
-export const kinds = ["text", "image", "audio", "video", "excel", "word", "file", "files", "database", "code", "markdown"];
+export { nativeKinds as kinds } from "../../web/capsule-kinds.mjs";
 export const groups = [capsules, content, database, mounts, versions, office, skills, system, auth, admin, leases];
 export const leaseWriteCommands = new Set(["update", "write", "write-details", "put", "put-batch", "remove-entry", "edit", "delete", "revert", "table-write", "office-write", "office-open", "office-save", "convert-skill"]);
 const definitions = groups.flatMap((group) => group.commands.map((command) => [command.name, { ...command, group: group.id }]));

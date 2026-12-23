@@ -7,6 +7,7 @@ import { capsuleName, entryPath } from "../system/paths.mjs";
 import { assertWindowsEntries } from "../system/windowsPaths.mjs";
 import { readJsonInput } from "./input.mjs";
 import { machineError } from "./output.mjs";
+import { directoryKinds } from "../../web/capsule-kinds.mjs";
 
 async function readEntries(file, context) {
   const rows = await readJsonInput(file, context);
@@ -34,7 +35,7 @@ async function readEntries(file, context) {
 }
 
 function validateTarget(state, entries) {
-  if (!["files", "code", "markdown", "database"].includes(state.kind)) throw new Error("批量写入需要目录型 cap");
+  if (!directoryKinds.has(state.kind)) throw new Error("批量写入需要目录型 cap");
   for (const { remote } of entries) {
     if (state.kind === "markdown" && remote !== "README.md" && !remote.startsWith("assets/"))
       throw new Error("Markdown cap 仅接受 README.md 与 assets/ 下的文件：" + remote);

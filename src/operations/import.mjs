@@ -4,10 +4,11 @@ import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { capsuleName } from "../system/paths.mjs";
 import { archiveDirectory } from "../import/archive.mjs";
+import { directoryImportKinds } from "../../web/capsule-kinds.mjs";
 
 export async function importDirectory(api, { directory, name, kind = "markdown", description = "" }) {
   name = capsuleName(name);
-  if (!["markdown", "files", "code"].includes(kind)) throw new Error("目录导入仅支持markdown、files或code");
+  if (!directoryImportKinds.includes(kind)) throw new Error("目录导入仅支持 " + directoryImportKinds.join("、"));
   if (typeof description !== "string" || description.length > 180) throw new Error("简述最多180字符");
   const imports = join(api.config.home, "imports");
   await mkdir(imports, { recursive: true });

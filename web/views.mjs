@@ -1,7 +1,7 @@
 import { action, contentUrl } from "./api.mjs";
 import { originalName } from "./downloads.mjs";
 import { canEdit } from "./permissions.mjs";
-import { button, fileKind, node, replace, shortCommit, sizeLabel, timeLabel } from "./dom.mjs";
+import { button, documentEntry, entryIcon, fileKind, node, replace, shortCommit, sizeLabel, timeLabel } from "./dom.mjs";
 import { icon } from "./icons.mjs";
 
 export function emptyView(container, onCreate) {
@@ -15,11 +15,12 @@ export function emptyView(container, onCreate) {
 
 export function filesView(container, cap, result, onOpen, onMore) {
   const wrapper = node("div", "files-view");
-  if (cap.runtime) {
+  const start = cap.kind === "html" ? documentEntry(cap.kind) : cap.runtime?.entry;
+  if (start) {
     const tools = node("div", "files-tools");
-    const entry = button("打开入口", () => onOpen(cap.runtime.entry), "button ghost");
-    entry.title = cap.runtime.entry;
-    entry.prepend(icon("code"));
+    const entry = button("打开入口", () => onOpen(start), "button ghost");
+    entry.title = start;
+    entry.prepend(icon(cap.kind));
     tools.append(entry);
     wrapper.append(tools);
   }
@@ -29,7 +30,8 @@ export function filesView(container, cap, result, onOpen, onMore) {
   if (!result.items.length) list.append(node("p", "muted file-empty", "还没有文件，可上传内容到此 cap。"));
   for (const file of result.items) {
     const row = button("", () => onOpen(file.path), "file-row");
-    row.append(icon(fileKind(file.path), `kind-${fileKind(file.path)}`), node("span", "file-name mono", file.path), node("span", "file-size muted", sizeLabel(file.size)), icon("chevron"));
+    const kind = entryIcon(cap.kind, file.path);
+    row.append(icon(kind, `kind-${kind}`), node("span", "file-name mono", file.path), node("span", "file-size muted", sizeLabel(file.size)), icon("chevron"));
     list.append(row);
   }
   wrapper.append(list);

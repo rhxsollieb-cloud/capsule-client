@@ -1,0 +1,37 @@
+import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { importDirectory } from "../../src/operations/import.mjs";
+import { test, expect, login, selectCap } from "./helpers.mjs";
+
+test("HTML 示例在隔离页加载模块与数据，切换子页、预览草稿并保存", async ({ page, app }) => {
+  const name = "阅读计划-" + randomUUID();
+  const directory = fileURLToPath(new URL("../../examples/reading-plan/", import.meta.url));
+  const cap = await importDirectory(app.api, { directory, name, kind: "html" });
+  await app.api.json("/api/mounts", "POST", { name, path: "/" + name });
+  await login(page, app);
+  await selectCap(page, name);
+  const frame = page.frameLocator("iframe.html-frame");
+  await expect(frame.locator("#days")).toHaveText("15");
+  await frame.locator("#pace").press("ArrowRight");
+  await expect(frame.locator("#days")).toHaveText("12");
+  await frame.getByRole("link", { name: /估算方式/ }).click();
+  await expect(frame.getByRole("heading")).toHaveText("估算方式");
+  await frame.getByRole("link", { name: /返回书单/ }).click();
+  await expect(frame.locator("#days")).toHaveText("15");
+  const edit = page.getByRole("button", { name: "占用并编辑 HTML 源码", exact: true });
+  await edit.click();
+  const editor = page.locator("textarea.text-editor");
+  await expect(editor).toBeEditable();
+  const source = '<h1>草稿</h1><button onclick="this.textContent=42">计算</button>';
+  await editor.fill(source);
+  await page.getByRole("button", { name: "预览 HTML", exact: true }).click();
+  await frame.getByRole("button", { name: "计算" }).click();
+  await expect(frame.getByRole("button")).toHaveText("42");
+  expect((await app.api.json(app.api.path(name))).commit).toBe(cap.commit);
+  await edit.click();
+  await expect(editor).toHaveValue(source);
+  await expect(editor).toBeEditable();
+  await editor.press("ControlOrMeta+S");
+  await expect(frame.getByRole("heading")).toHaveText("草稿");
+  expect((await app.api.json(app.api.path(name, "read"))).body).toBe(source);
+});

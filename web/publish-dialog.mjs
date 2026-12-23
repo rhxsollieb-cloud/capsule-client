@@ -1,5 +1,5 @@
 import { action, upload } from "./api.mjs";
-import { formField, kindLabels, node } from "./dom.mjs";
+import { documentEntry, formField, kindLabels, node } from "./dom.mjs";
 import { withEditLease } from "./edit-lease.mjs";
 import { canCreate, currentIdentity } from "./permissions.mjs";
 import { childPath, destination, mountAt, sharedMountNote } from "./mount-paths.mjs";
@@ -115,7 +115,7 @@ export function publishCopyDialog(dialogs, { parentPath, name: suggested, kind, 
       throw new Error(`知识库副本 ${cap.name} 的版本已变化，请先核对已保存的原件`);
     status.textContent = "正在上传副本原件…";
     attemptedUpload = true;
-    const entry = kind === "markdown" ? "README.md" : undefined;
+    const entry = documentEntry(kind);
     try {
       authorize();
       const reply = await withEditLease(cap.name, "content", (lease) => {

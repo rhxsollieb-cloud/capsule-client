@@ -4,8 +4,8 @@ import { revalidatedContent } from "../cache/content.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { assertWindowsEntries } from "../system/windowsPaths.mjs";
 import { positionMount, virtualPath } from "./mounts.mjs";
+import { directoryKinds, documentEntry } from "../../web/capsule-kinds.mjs";
 
-const directoryKinds = new Set(["markdown", "files", "database", "code"]);
 const conflict = (message) => Object.assign(new Error(message), { status: 409 });
 const folderName = (name) => name.replace(/\.md$/iu, "");
 export const markdownFilename = (name) => /\.md$/iu.test(name) ? name : name + ".md";
@@ -35,7 +35,8 @@ async function filesOf(api, cap, signal) {
       if (!page.items.length || page.nextOffset !== offset) throw conflict("目录分页无效");
     } while (true);
   }
-  if (cap.kind === "markdown" && !files.includes("README.md")) throw conflict(`${cap.name} 缺少正文`);
+  const entry = documentEntry(cap.kind);
+  if (entry && !files.includes(entry)) throw conflict(`${cap.name} 缺少正文 ${entry}`);
   return files;
 }
 

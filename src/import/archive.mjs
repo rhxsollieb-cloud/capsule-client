@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { execute } from "../system/process.mjs";
 import { entryPath } from "../system/paths.mjs";
 import { assertWindowsEntries } from "../system/windowsPaths.mjs";
+import { bodyEntries } from "../../web/capsule-kinds.mjs";
 
 const excluded = new Set([".git", ".local", "node_modules", ".env", "connection.sqlite", "connection.sqlite-wal", "connection.sqlite-shm"]);
 const signature = (value) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}`;
@@ -15,8 +16,10 @@ async function inventory(root, kind) {
     for (const item of await readdir(parent, { withFileTypes: true })) {
       const path = prefix ? `${prefix}/${item.name}` : item.name;
       entryPath(path);
-      if (excluded.has(item.name)) throw new Error(`导入目录包含运行、凭据或仓库文件：${path}；请准备干净目录，不会自动略过。`);
-      if (kind !== "code" && !(path === (kind === "markdown" ? "README.md" : "说明.md") || path === "assets" || path.startsWith("assets/")))
+      const name = kind === "html" ? item.name.toLowerCase() : item.name;
+      if (excluded.has(name) || kind === "html" && name.startsWith(".env.") && name !== ".env.example")
+        throw new Error(`导入目录包含运行、凭据或仓库文件：${path}；请准备干净目录，不会自动略过。`);
+      if ((kind === "markdown" || kind === "files") && !(path === bodyEntries[kind] || path === "assets" || path.startsWith("assets/")))
         throw new Error(`${kind}导入仅接受正文及assets/：${path}`);
       const file = join(parent, item.name);
       const info = await lstat(file, { bigint: true });
@@ -34,7 +37,8 @@ async function inventory(root, kind) {
     }
   };
   await walk(root);
-  const required = kind === "code" ? ["SKILL.md", "scripts/cli.mjs"] : [kind === "markdown" ? "README.md" : "说明.md"];
+  const required = [bodyEntries[kind]];
+  if (kind === "code") required.push("scripts/cli.mjs");
   for (const path of required) if (!files.some((file) => file.path === path)) throw new Error(`导入缺少 ${path}`);
   assertWindowsEntries(files.map((file) => file.path));
   return { files, manifest };

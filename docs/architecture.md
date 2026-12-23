@@ -80,7 +80,9 @@ run仅允许code Skill，从精确提交构建工作目录，核对所选版本�
 
 ## 单文件与目录
 
-单文件可直接read、put、get和write cap名称，调用者无需附加内部entry。目录型cap显式指定原生相对路径。markdown固定README.md与assets/，省略entry时默认正文；相对媒体引用只在当前cap内解析。query按类别执行文本检索或SQLite查询，内容与位置版本分别校验。
+单文件可直接read、put、get和write cap名称，调用者无需附加内部entry。目录型cap按原生相对路径访问。markdown固定README.md与assets/，html使用根目录index.html和相对路径资源，省略entry时均默认正文。query按类别执行文本检索或SQLite查询，内容与位置版本分别校验。CLI、缓存与工作台共用 `web/capsule-kinds.mjs` 的类型及默认文件定义。
+
+`web/html-preview.mjs` 只为原生 html 胶囊创建沙箱 iframe，源码沿用工作台文本编辑器和版本草稿。预览请求由 `src/ui/html-preview.mjs` 在独立的 127.0.0.1 动态端口处理。每次打开生成随机路径并绑定当前客户端、胶囊、版本和可选单页草稿。只接受 GET 与 HEAD，逐资源通过统一 content 接口重验权限及版本，草稿仅临时留在本机内存。页面的 CSP 限定站内资源路径和工作台父来源，允许脚本运行，不授予同源权限。模块和数据读取用无凭据 CORS，预览端口不提供工作台路由，也不向页面转发服务端凭据或版本 token。资源缓存、Range 和断连取消沿用原件访问模块。生命周期与限制见[HTML 交互页面](ui.md#html-交互页面)。
 
 ## 回撤
 

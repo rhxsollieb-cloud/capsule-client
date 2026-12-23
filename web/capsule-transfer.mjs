@@ -1,7 +1,7 @@
 import { runTransfer, transferHooks } from "./transfer-hooks.mjs";
 import { action, contentUrl } from "./api.mjs";
 import { currentIdentity, canCreate, canEdit } from "./permissions.mjs";
-import { directoryKinds, kindLabels } from "./dom.mjs";
+import { defaultOriginals, directoryKinds, documentEntry, kindLabels } from "./capsule-kinds.mjs";
 
 const externalType = "application/x-capsule-external";
 const internalType = "application/x-capsule-internal";
@@ -188,7 +188,7 @@ export class CapsuleTransfers {
       throw new Error("来源胶囊已变化，请重新选择");
     const { name, kind, description, commit, token } = record;
     const source = { name, kind, description, commit };
-    const entry = kind === "markdown" ? "README.md" : kind === "code" ? "SKILL.md" : undefined;
+    const entry = Object.hasOwn(defaultOriginals, kind) ? defaultOriginals[kind] : undefined;
     const filename = !directoryKinds.has(kind) || entry ? entry || name : undefined;
     const url = filename ? contentUrl(name, entry, false, { token }) : undefined;
     if (allowAccept) {
@@ -229,7 +229,7 @@ export class CapsuleTransfers {
     if (!canCreate()) throw new Error("当前身份没有创建权限");
     const { name, kind, description = "", file } = output || {};
     if (typeof name !== "string" || !name || !Object.hasOwn(kindLabels, kind) ||
-        directoryKinds.has(kind) && kind !== "markdown" || !(file instanceof File) || typeof description !== "string")
+        directoryKinds.has(kind) && !documentEntry(kind) || !(file instanceof File) || typeof description !== "string")
       throw new Error("Skill 需返回可发布的胶囊名称、类别和原件");
     return runTransfer({ direction: "export", source: { name, kind }, target: name, file, description, bytes: file.size },
       [...transferHooks(drag.bridge.channels?.export), ...this.hooks], value => {

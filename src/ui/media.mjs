@@ -17,6 +17,10 @@ const previewTypes = new Map([
   [".m4a", "audio/mp4"], [".txt", "text/plain; charset=utf-8"],
 ]);
 
+export function mediaType(filename) {
+  return previewTypes.get(extname(filename).toLowerCase());
+}
+
 function target(url) {
   try {
     const name = capsuleName(url.searchParams.get("name"));
@@ -66,18 +70,8 @@ async function pipeMedia(request, response, url, api, signal) {
     if (cap.kind === "markdown") filename = markdownFilename(name);
     expectedToken ??= cap.token;
   }
-  const conditionals = Object.fromEntries(["range", "if-range", "if-match", "if-none-match"]
-    .filter((header) => request.headers[header] !== undefined).map((header) => [header, request.headers[header]]));
-  // A small Range must never trigger a full-file prefetch. Browser validators
-  // also go directly to the authority, so large cached files can return zero bytes.
-  const source = request.method === "HEAD" || Object.keys(conditionals).length
-    ? await api.response(api.path(name, "content", { entry }), {
-      method: request.method, headers: conditionals, signal,
-    }, { allowNotModified: Boolean(request.headers["if-none-match"]) })
-    : (await revalidatedContent(api, name, entry, { allowStreaming: true, signal, expectedToken })).response;
-  await assertContentVersion(source, expectedToken);
-  if (!source.body && source.status !== 304 && request.method !== "HEAD") throw uiError("原件内容为空", 502);
-  const type = previewTypes.get(extname(filename).toLowerCase());
+  const source = await readOriginal(api, request, { name, entry, expectedToken, signal });
+  const type = mediaType(filename);
   const download = url.searchParams.get("download") === "1" || !type;
   const headers = {
     "Content-Type": type || "application/octet-stream",
@@ -96,6 +90,20 @@ async function pipeMedia(request, response, url, api, signal) {
   response.writeHead(source.status, headers);
   if (source.status === 304 || request.method === "HEAD") { await source.body?.cancel(); response.end(); }
   else await pipeline(Readable.fromWeb(source.body), response, { signal });
+}
+
+// Range and browser validators go directly to the authority, without a full-file prefetch.
+export async function readOriginal(api, request, { name, entry, expectedToken, signal }) {
+  const conditionals = Object.fromEntries(["range", "if-range", "if-match", "if-none-match"]
+    .filter((header) => request.headers[header] !== undefined).map((header) => [header, request.headers[header]]));
+  const source = request.method === "HEAD" || Object.keys(conditionals).length
+    ? await api.response(api.path(name, "content", { entry }), {
+      method: request.method, headers: conditionals, signal,
+    }, { allowNotModified: Boolean(request.headers["if-none-match"]) })
+    : (await revalidatedContent(api, name, entry, { allowStreaming: true, signal, expectedToken })).response;
+  await assertContentVersion(source, expectedToken);
+  if (!source.body && source.status !== 304 && request.method !== "HEAD") throw uiError("原件内容为空", 502);
+  return source;
 }
 
 export async function uploadMedia(request, url, api, maximum) {

@@ -81,7 +81,7 @@ capsule edit --prepare 更新清单.json --out 正文计划.json
 capsule edit --plan 正文计划.json --out 正文回执.json
 ```
 
-`expected` 默认 `1`。预演按原正文核对匹配数，报告零匹配、数量偏差和重叠。省略 `entry` 时，纯文本使用自身原件，Markdown、代码及文件/数据库目录使用各自默认正文。每个 cap 一个 UTF-8 原件、单文件最多 1MiB，一份清单最多 32 个 cap 和 100 条替换。保留 BOM 与原有换行。纯 CRLF 原件中的多行片段也按 CRLF 应用。正式提交先核对原计划全部版本，再逐 cap 保存。占用、版本冲突或网络结果未知时停在当前项，回执可查 `applied`、`failed`、`unknown` 和 `skipped`。单次写入在没有活跃占用时使用原 token 即可。需要已持有的租约时，可用对应的单 cap 计划提交。
+`expected` 默认 `1`。预演按原正文核对匹配数，报告零匹配、数量偏差和重叠。省略 `entry` 时，纯文本使用自身原件，HTML 使用 index.html，Markdown、代码及文件/数据库目录使用各自默认正文。每个 cap 一个 UTF-8 原件、单文件最多 1MiB，一份清单最多 32 个 cap 和 100 条替换。保留 BOM 与原有换行。纯 CRLF 原件中的多行片段也按 CRLF 应用。正式提交先核对原计划全部版本，再逐 cap 保存。占用、版本冲突或网络结果未知时停在当前项，回执可查 `applied`、`failed`、`unknown` 和 `skipped`。单次写入在没有活跃占用时使用原 token 即可。需要已持有的租约时，可用对应的单 cap 计划提交。
 
 查找范围未知的正文引用时，可用 `capsule search / --text 旧路径 --scan-all --out 搜索结果.json`。自动读取最多 20 个候选页，保留 `scanned`、`incomplete` 和各命中截断信息。到达页数或输出预算时，从 `nextOffset` 续查。输出文件预算约 210 万字符。
 
@@ -148,9 +148,9 @@ entries省略--directory时保留旧平铺列表，`--directory=`展开根目录
 
 edit先验证分页起止、总行数、承接位置、commit和token，再计算匹配及写入预算。--dry-run返回matches与canApply，原文无匹配、多匹配或替换后的正文超限可从blockedBy区分。预演时可选--token锁定预期版本，正式写入必须传入原token。默认详述可加--description更新简述，两项以同一版本保存。
 
-`import 本地目录 新cap名称 --kind markdown|files|code`通过operations/import归档后流式发送未压缩PAX tar至统一服务端接口，30分钟有界超时，不逐图片提交。markdown目录为README.md和assets/，files为说明.md和assets/，code为含SKILL.md与scripts/cli.mjs的实际Skill目录；导入不执行代码。使用系统tar，Windows可使用系统或Git for Windows附带的tar，不需额外工具链。客户端拒绝链接、特殊文件、运行/凭据目录和不兼容Windows的路径；归档前后核对文件与目录集合、版本签名，变化时在发送前失败。默认最多10000路径、512MiB单文件、2GiB总文件，服务端仍最终校验。目标必须全新，不覆盖、不自动挂载；成功返回标准cap与eventId。结果未知先查目标和原事件，不能重放导入。多个目录分别调用不构成跨cap原子事务。
+`import 本地目录 新cap名称 --kind markdown|html|files|code`通过operations/import归档后流式发送未压缩PAX tar至统一服务端接口，30分钟有界超时，不逐图片提交。markdown目录为README.md和assets/，html目录为根部的index.html及其脚本、样式、子页面等原生文件，files为说明.md和assets/，code为含SKILL.md与scripts/cli.mjs的实际Skill目录；导入不执行代码。使用系统tar，Windows可使用系统或Git for Windows附带的tar，不需额外工具链。客户端拒绝链接、特殊文件、运行/凭据目录和不兼容Windows的路径；归档前后核对文件与目录集合、版本签名，变化时在发送前失败。默认最多10000路径、512MiB单文件、2GiB总文件，服务端仍最终校验。目标必须全新，不覆盖、不自动挂载；成功返回标准cap与eventId。结果未知先查目标和原事件，不能重放导入。多个目录分别调用不构成跨cap原子事务。
 
-`import-batch 清单.json` 接受 1–100 项。每项含 `name` 和一个 `file` 或 `directory`，可选 `kind`、`description` 和完整挂载 `path`。`kind` 缺省为 `markdown`；单文件另支持 `text`、`image`、`audio`、`video`、`excel`、`word`、`file` 和单个 SQLite `database` 原件，目录支持 `markdown`、`files` 和 `code`。相对源路径从清单所在目录解析，清单来自 `-` 时从当前目录解析。父挂载须已存在或排在子项之前。单文件 Markdown 直接保存为 README.md；包含附件的 Markdown 使用目录导入保留 `assets/`。
+`import-batch 清单.json` 接受 1–100 项。每项含 `name` 和一个 `file` 或 `directory`，可选 `kind`、`description` 和完整挂载 `path`。`kind` 缺省为 `markdown`；单文件另支持 `html`、`text`、`image`、`audio`、`video`、`excel`、`word`、`file` 和单个 SQLite `database` 原件，目录支持 `markdown`、`html`、`files` 和 `code`。相对源路径从清单所在目录解析，清单来自 `-` 时从当前目录解析。父挂载须已存在或排在子项之前。单文件 Markdown 保存为 README.md，单文件 HTML 保存为 index.html。包含附件时使用目录导入保留相对路径。
 
 预演检查本机源、挂载父路径及远端可见同名项，正式导入仍由服务端核对名称与权限。`--verify` 通过 HEAD 核对单文件原件的 Git 对象哈希和提交，无需回传正文。目录沿用归档校验，SQLite 沿用服务端完整性校验，两者在回执的 `verification` 中标明。SQLite 导入需符合数据库原件接口规则，存量媒体记录需按该接口要求处理。
 
@@ -206,7 +206,7 @@ copy 源cap 副本名称 --token 源token生成独立原件和新Git历史，不
 
 同一目录型 cap 的多文件更新使用以下两个步骤。清单是 JSON 数组，例如 `[{"local":"video.mp4","remote":"assets/video.mp4"}]`。
 
-要让同一目录的多个小文件共用一个 Git 提交，可在预演及提交命令都加 `--atomic`。服务端 stat 须声明 `batchWriteBytes`。仅支持 files、code、markdown 的非媒体文件，包含 Base64 编码的整个请求不超过 1 MiB。所有项共享事件及提交号。失败不降级为逐项重试，结果未知先查版本和事件。默认模式仍按文件顺序提交。
+要让同一目录的多个小文件共用一个 Git 提交，可在预演及提交命令都加 `--atomic`。服务端 stat 须声明 `batchWriteBytes`。仅支持 files、code、markdown、html 的非媒体文件，包含 Base64 编码的整个请求不超过 1 MiB。所有项共享事件及提交号。失败不降级为逐项重试，结果未知先查版本和事件。默认模式仍按文件顺序提交。
 
 ```sh
 capsule put-batch "视频案例" --file 发布清单.json --dry-run

@@ -32,6 +32,7 @@ test("真实客户端与本地云媒体服务端同步附件、数据库、Skill
   const api = new ApiClient({ serverUrl: application.url, home: clientHome, token: "integration-only-token" });
   const cases = [
     ["markdown", "课程.md", "assets/封面.png"], ["files", "产品", "视频/营销.mp4"],
+    ["html", "图册", "images/封面.png"],
     ["database", "资料库", "media/图片.jpg"], ["code", "素材工具", "assets/icon.png"],
     ["audio", "培训.mp3"], ["image", "商品图.png"], ["video", "广告.mp4"], ["file", "宣传.mov"],
   ];

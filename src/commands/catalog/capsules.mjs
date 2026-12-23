@@ -6,22 +6,22 @@ export const group = {
   {
     name: "list", arity: [0,0], handler: "capsule",
     options: { "query": text, "kind": text, "limit": integer(1, 100), "offset": integer(0, 1000000) },
-    help: "list [--kind 类别] [--query 文本] [--limit 数量] [--offset 偏移]\n查询胶囊概要。单文件为text/image/audio/video/excel/word/file，目录为markdown/files/database/code。",
+    help: "list [--kind 类别] [--query 文本] [--limit 数量] [--offset 偏移]\n查询胶囊概要。单文件为text/image/audio/video/excel/word/file，目录为markdown/html/files/database/code。",
   },
   {
     name: "create", arity: [1,1], handler: "capsule",
     options: { "description": text, "body": text, "kind": text },
-    help: "create 名称 [--kind 类别=text] [--description 简介] [--body 本地文件]\n单文件直接平铺保存，markdown/files/database/code拥有目录。code自动创建SKILL.md和scripts/cli.mjs。",
+    help: "create 名称 [--kind 类别=text] [--description 简介] [--body 本地文件]\n单文件直接平铺保存，markdown/html/files/database/code拥有目录。html 将 --body 保存为 index.html，未提供时也创建入口。code自动创建SKILL.md和scripts/cli.mjs。",
   },
   {
     name: "import", arity: [2,2], handler: "import",
     options: { kind: text, description: text },
-    help: "import 本地目录 新cap名称 [--kind markdown|files|code --description 简述]\n一次流式归档导入全新cap并形成初始提交，不覆盖名称、不自动挂载。markdown为README.md+assets/，files为说明.md+assets/，code为完整Skill目录；不执行代码。拒绝链接、运行目录和凭据文件。使用系统或Git for Windows附带的tar；未知结果先查目标和eventId，不重放。",
+    help: "import 本地目录 新cap名称 [--kind markdown|html|files|code --description 简述]\n一次流式归档导入全新cap并形成初始提交，不覆盖名称、不自动挂载。markdown为README.md+assets/，html为根目录index.html和页面资源，files为说明.md+assets/，code为完整Skill目录。导入不执行代码。拒绝链接、运行目录和凭据文件。使用系统或Git for Windows附带的tar；未知结果先查目标和eventId，不重放。",
   },
   {
     name: "import-batch", arity: [1,1], handler: "importBatch",
     options: { "dry-run": flag, "verify": flag },
-    help: "import-batch 清单JSON文件或- [--dry-run] [--verify]\n清单每项含file或directory、name及可选kind、description、path。按顺序导入新cap并挂载，拒绝覆盖。预演核对本机源及远端可见冲突；--verify通过HEAD核对单文件原件。失败停在当前项并保留逐项回执。",
+    help: "import-batch 清单JSON文件或- [--dry-run] [--verify]\n清单每项含file或directory、name及可选kind、description、path。html 可用单文件作为 index.html 或导入整个页面目录。按顺序导入新cap并挂载，拒绝覆盖。预演核对本机源及远端可见冲突；--verify通过HEAD核对单文件原件。失败停在当前项并保留逐项回执。",
   },
   {
     name: "copy", arity: [2,2], handler: "copy",

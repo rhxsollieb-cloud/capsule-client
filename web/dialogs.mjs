@@ -1,5 +1,5 @@
 import { action, upload } from "./api.mjs";
-import { button, directoryKinds, fileKind, formField, kindLabels, node, replace, shortCommit } from "./dom.mjs";
+import { button, directoryKinds, documentEntry, fileKind, formField, kindLabels, node, replace, shortCommit } from "./dom.mjs";
 import { capsuleEntry } from "./markdown-paths.mjs";
 import { canCreate, canEdit, currentIdentity } from "./permissions.mjs";
 import { childPath, destination, mountAt, sharedMountNote } from "./mount-paths.mjs";
@@ -53,14 +53,15 @@ export class Dialogs {
   upload(cap, entry, onUploaded) {
     if (!canEdit(cap)) { this.onError(new Error("当前身份没有该 cap 的修改权限")); return; }
     const markdown = cap.kind === "markdown";
-    const view = this.form(markdown ? "上传 Markdown 附件" : "上传原件");
+    const html = cap.kind === "html";
+    const view = this.form(markdown ? "上传 Markdown 附件" : html ? "上传 HTML 页面或资源" : "上传原件");
     const lease = editLease();
     this.element.addEventListener("close", () => lease.release(), { once: true });
     const file = node("input", "file-input");
     file.type = "file";
     file.required = true;
     const path = node("input", "property-input");
-    path.value = markdown ? "" : entry || "";
+    path.value = documentEntry(cap.kind) ? "" : entry || "";
     path.required = directoryKinds.has(cap.kind);
     path.placeholder = markdown ? "assets/文件名" : cap.kind === "database" ? "media/文件名" : "相对文件路径";
     let automaticPath;
@@ -72,6 +73,7 @@ export class Dialogs {
     view.fields.append(node("strong", "", cap.name), formField("选择文件", file));
     if (directoryKinds.has(cap.kind)) view.fields.append(formField("目标相对路径", path));
     if (markdown) view.fields.append(node("p", "property-note", "附件保存到 assets/。在正文使用 ![说明](assets/文件名) 嵌入图片、音频或视频。正文请通过编辑器保存。"));
+    if (html) view.fields.append(node("p", "property-note", "请填写页面引用的相对路径，如 assets/app.js 或 pages/detail.html。上传到 index.html 将替换首页。"));
     const submit = node("button", "button primary", "上传并保存版本");
     submit.type = "submit";
     view.actions.append(submit);
@@ -102,7 +104,6 @@ export class Dialogs {
     const view = this.form("新建 cap");
     const name = node("input", "property-input");
     name.required = true;
-    name.placeholder = "例如 产品说明.md";
     name.autocomplete = "off";
     const kind = node("select", "property-input");
     for (const [value, label] of Object.entries(kindLabels)) {
@@ -119,19 +120,31 @@ export class Dialogs {
     const original = node("input", "file-input");
     original.type = "file";
     const entryField = node("p", "property-note", "代码以 Skill 创建，包含 SKILL.md 和独立 scripts/cli.mjs。需要协作页面时再添加 scripts/ui.mjs。");
+    const htmlField = node("p", "property-note", "可从空白页开始，或选择 HTML 文件作为 index.html。创建后可上传页面和资源。导入完整目录请用 capsule import 本地目录 新名称 --kind html。");
     const fileField = formField("原件（可选）", original);
     const update = () => {
+      const html = kind.value === "html";
       entryField.classList.toggle("hidden", kind.value !== "code");
-      fileField.classList.toggle("hidden", directoryKinds.has(kind.value));
+      htmlField.classList.toggle("hidden", !html);
+      original.disabled = directoryKinds.has(kind.value) && !html;
+      fileField.classList.toggle("hidden", original.disabled);
+      original.accept = html ? ".html,.htm,text/html" : "";
+      name.placeholder = html ? "例如 课程演示.html" : "例如 产品说明.md";
     };
-    kind.addEventListener("change", update);
+    kind.addEventListener("change", () => {
+      if (kind.value === "html" || original.accept) original.value = "";
+      update();
+    });
     original.addEventListener("change", () => {
       const file = original.files[0];
-      if (file && !name.value) { name.value = file.name; kind.value = fileKind(file.name); }
+      if (file && !name.value && !(kind.value === "html" && /^index\.html?$/iu.test(file.name))) {
+        name.value = file.name;
+        if (kind.value !== "html") kind.value = fileKind(file.name);
+      }
       update();
     });
     view.fields.append(formField("名称 · 全库唯一", name), formField("类别", kind), formField("简介", description), formField("挂载到虚拟路径", path),
-      node("p", "property-note", sharedMountNote), entryField, fileField);
+      node("p", "property-note", sharedMountNote), entryField, htmlField, fileField);
     const submit = node("button", "button primary", "创建");
     submit.type = "submit";
     view.actions.append(submit);
@@ -143,7 +156,7 @@ export class Dialogs {
       let cap;
       try {
         const input = { name: name.value.trim(), kind: kind.value, description: description.value };
-        const file = directoryKinds.has(input.kind) ? undefined : original.files[0];
+        const file = original.disabled ? undefined : original.files[0];
         const target = await destination(path.value || "/");
         if (!view.form.isConnected || !this.element.open) return;
         if (!canCreate() || owner !== currentIdentity()?.principal?.id) throw new Error("身份或权限已变化，请重新打开新建窗口。");
@@ -151,7 +164,11 @@ export class Dialogs {
         if (file) {
           if (owner !== currentIdentity()?.principal?.id) throw new Error("登录身份已变化");
           submit.textContent = "上传原件…";
-          cap = await upload(cap.name, input.kind === "markdown" ? "README.md" : undefined, file, cap.token);
+          const saveFile = (lease) => {
+            if (owner !== currentIdentity()?.principal?.id) throw new Error("登录身份已变化");
+            return upload(cap.name, documentEntry(input.kind), file, cap.token, { lease });
+          };
+          cap = input.kind === "html" ? await withEditLease(cap.name, "content", saveFile) : await saveFile();
         }
         if (owner !== currentIdentity()?.principal?.id) throw new Error("登录身份已变化");
         const mountedPath = childPath(target, cap.name);

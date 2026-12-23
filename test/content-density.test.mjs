@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { filesView, mediaView } from "../web/views.mjs";
 import { NativeNavigator } from "../web/native-navigation.mjs";
 import { NativeDirectoryPages } from "../web/native-directory.mjs";
+import { InspectorDetails } from "../web/inspector-details.mjs";
 
 function documentFixture(t) {
   const previous = globalThis.document;
@@ -72,6 +73,25 @@ test("精简文件集合保留打开入口、文件访问及分页", (t) => {
   assert.deepEqual(opened, ["main.mjs", "main.mjs"]);
   assert.deepEqual(pages, [100]);
   assert.equal(elements.find((item) => item.classList.contains("file-list")).attributes["aria-label"], "文件列表，共 101 个文件");
+});
+
+test("HTML 从文件概览能返回首页，子页面使用 HTML 图标，属性仅展示源码", (t) => {
+  const container = documentFixture(t);
+  const opened = [];
+  const cap = { name: "交互报表", kind: "html" };
+  filesView(container, cap, {
+    items: [{ path: "pages/detail.html", size: 33 }], total: 2, nextOffset: 1,
+  }, (entry) => opened.push(entry));
+  const elements = all(container);
+  elements.find((item) => item.textContent === "打开入口").click();
+  const row = elements.find((item) => item.classList.contains("file-row"));
+  assert.ok(row.children[0].classList.contains("kind-html"));
+  row.click();
+  assert.deepEqual(opened, ["index.html", "pages/detail.html"]);
+  const source = "<script>document.title = '报表'</script>";
+  const details = InspectorDetails.prototype.renderBody.call({ record: cap }, source);
+  assert.equal(details.tag, "pre");
+  assert.equal(details.textContent, source);
 });
 
 test("第二列移除说明行后保留文件访问、刷新和数据库切换", (t) => {

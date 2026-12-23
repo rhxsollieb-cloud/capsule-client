@@ -11,7 +11,7 @@ export const group = {
   {
     name: "read", arity: [1,2], handler: "capsule",
     options: { "from": integer(1, Number.MAX_SAFE_INTEGER), "around": integer(1, Number.MAX_SAFE_INTEGER), "anchor": text, "limit": integer(1, 10000) },
-    help: "read 名称 [相对路径] [--from 行号 | --around 行号 | --anchor ID] [--limit 行数]\n单文件直接读取自身，markdown默认README.md、code默认SKILL.md、files/database默认说明.md。around或anchor由服务端定位Markdown安全起点，保留代码块和表格，不逐页下载前文；三种定位方式互斥。支持超过1MiB的UTF-8正文；默认80行、最多10000行，实际JSON预算可能提前分页，按lines.nextLine续读并核对同一token；下载完整 JSON 清单或任意原件使用 get 名称 [内部路径] 新文件；单行过大明确失败，不把摘录当全文写回。",
+    help: "read 名称 [相对路径] [--from 行号 | --around 行号 | --anchor ID] [--limit 行数]\n单文件直接读取自身，markdown默认README.md、html默认index.html、code默认SKILL.md、files/database默认说明.md。around或anchor由服务端定位Markdown安全起点，保留代码块和表格，不逐页下载前文；三种定位方式互斥。支持超过1MiB的UTF-8正文；默认80行、最多10000行，实际JSON预算可能提前分页，按lines.nextLine续读并核对同一token；下载完整 JSON 清单或任意原件使用 get 名称 [内部路径] 新文件；单行过大明确失败，不把摘录当全文写回。",
   },
   {
     name: "edit", arity: [0,2], handler: "edit",
@@ -21,7 +21,7 @@ export const group = {
   {
     name: "details", arity: [1,1], handler: "details",
     options: { "from": integer(1, Number.MAX_SAFE_INTEGER), "around": integer(1, Number.MAX_SAFE_INTEGER), "anchor": text, "limit": integer(1, 10000) },
-    help: "details 名称 [--from 行号 | --around 行号 | --anchor ID] [--limit 行数]\n分页读取cap详述及来源。文字类复用正文，其他目录复用说明.md，可由around/anchor定位；单文件媒体使用顶层元数据详述，仅支持from/limit。",
+    help: "details 名称 [--from 行号 | --around 行号 | --anchor ID] [--limit 行数]\n分页读取cap详述及来源。text、markdown、html、code 复用默认正文，files/database 使用说明.md。正文可按 around 定位，anchor 仅限 Markdown。单文件媒体使用顶层元数据详述，仅支持 from/limit。",
   },
   {
     name: "write-details", arity: [1,1], handler: "details",
@@ -41,17 +41,17 @@ export const group = {
   {
     name: "get", arity: [2,3], handler: "data",
     options: {  },
-    help: "get 名称 [相对路径] 目标文件\n单文件省略相对路径。流式获取原件并拒绝覆盖已有目标，数据库媒体路径使用media/文件名。",
+    help: "get 名称 [相对路径] 目标文件\n单文件省略相对路径，html、markdown、code 省略时获取默认正文。流式获取原件并拒绝覆盖已有目标，数据库媒体路径使用media/文件名。",
   },
   {
     name: "put", arity: [2,3], handler: "capsule",
     options: { "token": version },
-    help: "put 名称 [相对路径] 本地文件 --token 当前token\n单文件省略相对路径，目录必须指定。流式上传原件并生成提交。",
+    help: "put 名称 [相对路径] 本地文件 --token 当前token\n单文件省略相对路径，html、markdown、code 省略时替换默认正文。files/database 需指定相对路径。流式上传原件并生成提交。",
   },
   {
     name: "put-batch", arity: [1,1], handler: "putBatch",
     options: { file: requiredText, token: text, "dry-run": flag, atomic: flag },
-    help: "put-batch 名称 [--atomic] --file 清单.json或- (--dry-run | --token 预演版本)\n--atomic 将小文件清单写入一次 Git 提交，限非媒体 files、code、markdown，含编码的请求最多 1 MiB。默认将 [{local, remote}] 逐文件提交到同一目录型 cap。相对源路径以清单目录为准，标准输入以当前目录为准。自动获取并续租，占用结束立即释放；使用已有 --lease 时由调用者续租与释放。首次失败停止，返回已完成条目和最后确认的 token，先核对失败项再继续。",
+    help: "put-batch 名称 [--atomic] --file 清单.json或- (--dry-run | --token 预演版本)\n--atomic 将小文件清单写入一次 Git 提交，限非媒体 files、code、markdown、html，含编码的请求最多 1 MiB。默认将 [{local, remote}] 逐文件提交到同一目录型 cap。相对源路径以清单目录为准，标准输入以当前目录为准。自动获取并续租，占用结束立即释放；使用已有 --lease 时由调用者续租与释放。首次失败停止，返回已完成条目和最后确认的 token，先核对失败项再继续。",
   },
   {
     name: "remove-entry", arity: [2,2], handler: "capsule",

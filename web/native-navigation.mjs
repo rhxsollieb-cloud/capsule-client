@@ -1,5 +1,5 @@
 import { action } from "./api.mjs";
-import { button, directoryKinds, fileKind, node, replace, sizeLabel } from "./dom.mjs";
+import { button, directoryKinds, documentEntry, entryIcon, node, replace, sizeLabel } from "./dom.mjs";
 import { icon } from "./icons.mjs";
 import { nativeTree, sortedChildren } from "./native-tree.mjs";
 import { NativeDirectoryPages } from "./native-directory.mjs";
@@ -33,7 +33,7 @@ export class NativeNavigator {
       this.error = undefined;
       this.busy = false;
       this.expanded.clear();
-      this.selectedEntry = cap.kind === "markdown" ? "README.md" : undefined;
+      this.selectedEntry = documentEntry(cap.kind);
       this.selectedTable = undefined;
     }
     this.element.classList.remove("hidden");
@@ -146,7 +146,7 @@ export class NativeNavigator {
         }
       });
     } else row.append(node("span", "native-chevron-space"));
-    const kind = folder ? "files" : fileKind(item.name);
+    const kind = folder ? "files" : entryIcon(this.cap.kind, item.name);
     row.append(icon(kind, `kind-${kind}`), node("span", "native-label", item.name));
     wrapper.append(row);
     if (folder && this.expanded.has(item.path)) {
@@ -160,8 +160,9 @@ export class NativeNavigator {
     const page = this.directories.get(directory);
     if (!page) return;
     if (this.directories.legacy) {
-      const entries = this.cap.kind === "markdown" && page.loaded && !page.items.some((item) => item.path === "README.md")
-        ? [{ path: "README.md" }, ...page.items] : page.items;
+      const body = documentEntry(this.cap.kind);
+      const entries = body && page.loaded && !page.items.some((item) => item.path === body)
+        ? [{ path: body }, ...page.items] : page.items;
       for (const item of sortedChildren(nativeTree(entries))) container.append(this.entryRow(item, depth));
     } else {
       // Scope order comes from the server; subsequent pages extend that order.

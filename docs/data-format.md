@@ -27,11 +27,14 @@
 | image、audio、video | 平铺单文件 | 顶层元数据details；原件另走content |
 | excel、word、file | 平铺单文件 | 顶层元数据details；Office原件另走Office或content |
 | markdown | 独立目录 | README.md；自有附件限定assets/ |
+| html | 独立目录 | 根目录 index.html，其他页面、脚本、样式和数据使用原生相对路径 |
 | files | 独立目录 | 说明.md；其他原生文件用entry访问 |
 | database | 独立目录 | 说明.md；data.sqlite与自有media/ |
 | code | 独立Skill目录 | SKILL.md；固定scripts/cli.mjs，可选scripts/ui.mjs |
 
-名称、kind与最多180字符的简述用于轻量列表。详述按需通过details读取；文字类复用正文，不保存第二份详情。媒体/Office等只在顶层保存一份details，详述修改也受token与版本保护。属性弹窗按Markdown呈现，保存的仍是原始文本。
+名称、kind与最多180字符的简述用于轻量列表。详述按需通过details读取；文字类复用正文，不保存第二份详情。媒体/Office等只在顶层保存一份details，详述修改也受token与版本保护。属性弹窗中 HTML 详述显示页面源码，其他详述按 Markdown 呈现，保存的仍是原始文本。
+
+HTML 入口是必需文件，不能单独删除。`read`、`write`、`get`、`put` 省略条目时操作 `index.html`。`details` 和 `write-details` 也对应这个文件。`read` 返回 HTML 源码，`query` 按原生文件检索。页面和资源共享一个版本和写入 token，回撤一起恢复。导入、同步和 CLI 读取均不运行页面脚本。
 
 员工、密码哈希、登录会话与兼容长期凭据摘要、cap非管理员三档权限、审计和备份登记都在服务端顶层SQLite，由access_*及backup_records维护，不增加cap内部登记或Git字段。人和Agent都通过连接页或CLI login使用同一用户名密码登录，默认共享本机配置的12小时会话及权限；Agent非交互从--password-file文件或-读取密码，不传明文argv。先用me核对实际身份，身份保存与切换见[登录说明](login.md)。
 

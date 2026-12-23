@@ -1,18 +1,19 @@
 import { action, contentUrl, sessionUrl } from "./api.mjs";
-import { directoryKinds, formField, node } from "./dom.mjs";
+import { directoryKinds, documentEntry, formField, node } from "./dom.mjs";
 
-export function originalName(cap, entry) {
-  if (cap.kind === "markdown" && (!entry || entry === "README.md"))
+export function originalName(cap, entry = documentEntry(cap.kind)) {
+  if (cap.kind === "markdown" && entry === documentEntry(cap.kind))
     return /\.md$/iu.test(cap.name) ? cap.name : cap.name + ".md";
   return entry?.split("/").at(-1) || cap.name;
 }
 
 export function downloadItems(cap, entry, merge) {
   const items = [];
-  if (!directoryKinds.has(cap.kind) || entry || cap.kind === "markdown") {
-    const body = cap.kind === "markdown" && (!entry || entry === "README.md");
-    items.push({ label: body ? "下载 Markdown" : "下载原件", icon: "download",
-      href: contentUrl(cap.name, body ? "README.md" : entry, true), download: originalName(cap, entry) });
+  const body = documentEntry(cap.kind);
+  const target = entry || body;
+  if (!directoryKinds.has(cap.kind) || target) {
+    const label = body && target === body ? (cap.kind === "html" ? "下载 index.html" : "下载 Markdown") : "下载原件";
+    items.push({ label, icon: "download", href: contentUrl(cap.name, target, true), download: originalName(cap, target) });
   }
   if (directoryKinds.has(cap.kind)) items.push({
     label: "下载胶囊 ZIP", icon: "download", href: sessionUrl("/ui/archive", { name: cap.name }), download: "",

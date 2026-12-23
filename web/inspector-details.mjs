@@ -32,6 +32,7 @@ export class InspectorDetails {
     this.syncLocal(true);
   }
   renderBody(body, context) {
+    if (body && this.record.kind === "html") return node("pre", "text-reading", body);
     return body ? renderMarkdown(body, context) : node("p", "property-empty", "暂无详述");
   }
   syncLocal(force = false) {

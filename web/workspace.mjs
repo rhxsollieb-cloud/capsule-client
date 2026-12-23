@@ -1,6 +1,8 @@
 import { action } from "./api.mjs";
 import { downloadItems, originalName } from "./downloads.mjs";
-import { directoryKinds, fileKind, node, replace } from "./dom.mjs";
+import { directoryKinds, documentEntry, entryIcon, fileKind, node, replace } from "./dom.mjs";
+import { HtmlPreview, sourceControls } from "./html-preview.mjs";
+import { isHtmlPage } from "./capsule-kinds.mjs";
 import { TextEditor } from "./editor.mjs";
 import { emptyView, filesView, fileView, historyView, mediaView } from "./views.mjs";
 import { OfficeView } from "./office.mjs";
@@ -11,7 +13,7 @@ import { NativeNavigator } from "./native-navigation.mjs";
 import { DocumentHeader } from "./document-header.mjs";
 import { SkillView } from "./skill.mjs";
 import { ActivitySession } from "./activity.mjs";
-import { canCreate, canEdit } from "./permissions.mjs";
+import { canCreate, canEdit, currentIdentity } from "./permissions.mjs";
 import { branchUpdate } from "./mount-paths.mjs";
 
 export class Workspace {
@@ -31,7 +33,11 @@ export class Workspace {
       onError,
     });
     this.editor = new TextEditor({
-      onSaved: (cap, options) => this.saved(cap, options),
+      onSaved: (cap, options) => {
+        this.saved(cap, options);
+        if (this.cap?.name === cap.name && this.mode === "content" && options.currentEntry === this.entry &&
+            isHtmlPage(cap.kind, this.entry) && !this.hasDirty()) void this.openFile(this.entry);
+      },
       onError,
       onDirty: () => this.chrome(),
       onOpenEntry: (entry) => this.openFile(entry),
@@ -108,6 +114,7 @@ export class Workspace {
     this.office?.destroy();
     this.office = null;
     this.reader?.destroy(); this.reader = null;
+    this.htmlView?.destroy(); this.htmlView = null;
     this.database?.destroy?.();
     this.database = null;
     this.skillView?.destroy();
@@ -163,6 +170,7 @@ export class Workspace {
     const selected = ++this.selection;
     this.cancelTextRead();
     this.reader?.destroy(); this.reader = null;
+    this.htmlView?.destroy(); this.htmlView = null;
     this.skillView?.destroy(); this.skillView = null;
     this.item = item;
     this.database?.destroy?.();
@@ -182,8 +190,9 @@ export class Workspace {
       this.databaseTable = undefined;
       this.inspector.show(cap);
       this.inspector.context({ label: "当前 cap", values: [cap.name] });
-      this.entry = cap.kind === "markdown" ? "README.md" : undefined;
-      this.mode = cap.kind === "code" ? "skill" : cap.kind === "database" ? "database" : cap.kind === "markdown" ? "content" : directoryKinds.has(cap.kind) ? "files" : "content";
+      this.entry = documentEntry(cap.kind);
+      this.mode = ({ code: "skill", database: "database", html: "html", markdown: "content" })[cap.kind]
+        || (directoryKinds.has(cap.kind) ? "files" : "content");
       if (this.mode !== "skill") this.navigation.show(cap);
       this.chrome();
       await this.load();
@@ -205,12 +214,17 @@ export class Workspace {
     const inContext = (callback) => () => { if (current()) return callback(); };
     let controls = null;
     if (this.mode === "skill") controls = this.skillView?.controlsInfo() || { state: "loading", statusText: "读取本机状态" };
-    else if (this.mode === "content") controls = this.office?.controlsInfo() || this.reader?.controlsInfo() || this.editor.controls(cap.name, entry);
+    else if (this.mode === "html") controls = this.htmlView?.controlsInfo();
+    else if (this.mode === "content") {
+      controls = this.office?.controlsInfo() || this.reader?.controlsInfo() || this.editor.controls(cap.name, entry);
+      if (isHtmlPage(cap.kind, entry)) controls = sourceControls(controls, inContext(() => this.openFile(entry)));
+    }
     if (!controls && this.database?.hasDirty()) controls = { state: "dirty", statusText: "表格有未保存修改" };
     this.updateActivity();
     const items = [];
     if (directoryKinds.has(cap.kind)) items.push({ label: "文件概览", icon: "files", action: inContext(() => this.showFiles()) });
-    if (cap.kind === "markdown") items.push({ label: "打开正文", icon: "text", action: inContext(() => this.openFile("README.md")) });
+    const main = documentEntry(cap.kind);
+    if (main) items.push({ label: cap.kind === "html" ? "打开首页" : "打开正文", icon: cap.kind === "html" ? "html" : "text", action: inContext(() => this.openFile(main)) });
     if (cap.kind === "database") items.push({ label: "浏览数据表", icon: "database", action: inContext(() => this.showDatabase()) });
     if (cap.kind === "code" && this.mode !== "skill") items.push(
       { label: "Skill 交互入口", icon: "code", action: inContext(() => this.showSkill()) },
@@ -219,16 +233,16 @@ export class Workspace {
     items.push(
       { label: "重命名 cap…", disabled: !canEdit(cap), action: inContext(() => this.onRename?.({ ...cap, path: this.item?.path })) },
       { label: "复制为新 cap…", disabled: !canCreate(), action: inContext(() => this.onCopy?.({ ...cap, path: this.item?.path })) },
-      { label: cap.kind === "markdown" ? "上传附件" : "上传原件", icon: "upload", disabled: !canEdit(cap) || Boolean(this.office?.hasDirty()), action: inContext(() => this.onUpload(cap, entry)) },
+      { label: main ? "上传附件" : "上传原件", icon: "upload", disabled: !canEdit(cap) || Boolean(this.office?.hasDirty()), action: inContext(() => this.onUpload(cap, entry)) },
       { label: "版本历史与回撤", icon: "history", disabled: Boolean(this.office?.state.saving), action: inContext(() => this.showHistory()) },
-      { label: "检查更新", icon: "refresh", action: inContext(() => this.refresh(true)) },
+      { label: mode === "html" ? "重新载入页面" : "检查更新", icon: "refresh", action: inContext(() => this.refresh(true)) },
     );
     const item = { ...cap, path: this.item?.path, hasChildren: this.item?.hasChildren };
     items.push(...downloadItems(item, entry, inContext(() => this.onMergeDownload(item))));
     this.header.update({
       cap, controls, items, activity: this.activity?.state,
-      name: originalName(cap, entry),
-      kind: entry ? fileKind(entry) : cap.kind,
+      name: cap.kind === "html" && (!entry || entry === main) ? cap.name : originalName(cap, entry),
+      kind: entry ? entryIcon(cap.kind, entry) : cap.kind,
       path: [this.item?.path || cap.name, entry].filter(Boolean).join(" / "),
       contextKey: `${cap.name}\0${entry || ""}\0${this.mode}\0${this.detailsMode ? "details" : ""}`,
     });
@@ -252,6 +266,8 @@ export class Workspace {
     if (!this.cap) return;
     this.editor?.updatePermissions?.(this.cap);
     this.reader?.updatePermissions(this.cap);
+    if (currentIdentity() === null) this.htmlView?.deny();
+    else this.htmlView?.refresh(this.cap);
     this.database?.controls();
     this.office?.controls();
     this.skillView?.notifyControls();
@@ -283,6 +299,7 @@ export class Workspace {
       if (!background && entry && this.mode === "content") this.navigation?.selectEntry(entry);
     }
     this.cancelTextRead();
+    this.htmlView?.destroy(); this.htmlView = null;
     this.skillView?.destroy();
     this.skillView = null;
     this.database?.destroy?.();
@@ -290,6 +307,20 @@ export class Workspace {
     this.reader?.destroy(); this.reader = null;
     if (!background) this.editingContent = false;
     this.updateActivity();
+    if (this.mode === "html") {
+      const draft = this.editor.drafts.get(this.editor.key(cap.name, entry));
+      this.htmlView = new HtmlPreview(this.content, cap, entry, {
+        draft, onError: this.onError,
+        onChange: () => { if (isCurrent()) this.chrome(); },
+        onSource: edit => { if (isCurrent()) return this.openFile(entry, { source: true, edit }); },
+        onReload: () => { if (isCurrent()) return this.refresh(true); },
+      });
+      this.displayedCommit = draft?.dirty ? draft.baseCommit : cap.commit;
+      const opening = this.htmlView.open();
+      this.chrome();
+      await opening;
+      return;
+    }
     if (this.mode === "skill") {
       this.skillView = new SkillView(this.content, cap, {
         isCurrent, onError: this.onError,
@@ -380,6 +411,7 @@ export class Workspace {
   }
   async openDetails(record) {
     if (this.cap?.name !== record.name || !canEdit(this.cap) || record.source.type !== "content") return false;
+    if (isHtmlPage(record.kind, record.source.entry)) return this.openFile(record.source.entry, { source: true, edit: true });
     return this.changeView(async () => {
       this.entry = record.kind === "text" ? undefined : record.source.entry;
       this.detailsMode = true;
@@ -396,14 +428,19 @@ export class Workspace {
       await this.load();
     });
   }
-  async openFile(entry) {
-    return this.changeView(async () => {
+  async openFile(entry, { source = false, edit = false } = {}) {
+    return this.changeView(async (isCurrent) => {
       this.detailsMode = entry === "说明.md" && ["files", "code", "database"].includes(this.cap.kind);
-      this.entry = entry; this.mode = "content";
+      this.entry = entry;
+      this.mode = !source && isHtmlPage(this.cap.kind, entry) ? "html" : "content";
       if (this.cap.kind !== "code") this.navigation?.selectEntry(entry);
       this.inspector.context({ label: "当前文件", values: [entry] });
       this.chrome();
       await this.load();
+      if (edit && isCurrent() && canEdit(this.cap)) {
+        if (this.reader) await this.reader.editEntire();
+        else await this.editor.current?.switchMode("edit");
+      }
     });
   }
   async showFiles() {
@@ -456,6 +493,7 @@ export class Workspace {
     this.inspector.show(cap);
     this.syncNativeNavigation(cap);
     this.office?.refresh(cap);
+    this.htmlView?.refresh(cap);
     this.skillView?.refresh(cap);
     if (this.mode === "database") this.database?.refresh(cap);
     this.chrome();
@@ -475,8 +513,14 @@ export class Workspace {
       this.reader?.updatePermissions?.(cap);
       this.inspector.show(cap);
       this.syncNativeNavigation(cap);
+      this.htmlView?.refresh(cap);
       this.chrome();
       if (this.office) { this.office.refresh(cap); return; }
+      if (this.mode === "html" && this.htmlView) {
+        if (currentIdentity() !== null && cap.permissions?.read !== false && (force || this.htmlView.destroyed))
+          await this.load({ background: true });
+        return;
+      }
       if (this.mode === "skill" && this.skillView) { this.skillView.refresh(cap); return; }
       if (this.mode === "content" && this.hasDirty()) {
         if (changed) this.editor.markRemote(name, this.entry);

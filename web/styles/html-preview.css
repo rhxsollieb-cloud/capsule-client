@@ -1,0 +1,6 @@
+.html-preview, .html-stage { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.html-frame { display: block; width: 100%; flex: 1; min-height: 0; border: 0; background: white; color-scheme: light; }
+.html-stage:fullscreen { background: white; }
+.html-empty { margin: auto; padding: 24px; text-align: center; color: var(--text); font-size: 13px; }
+.html-empty p { margin: 0 0 14px; overflow-wrap: anywhere; }
+.html-preview .editor-notice { flex-wrap: wrap; }

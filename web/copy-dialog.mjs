@@ -1,11 +1,10 @@
 import { action } from "./api.mjs";
-import { directoryKinds, formField, node } from "./dom.mjs";
+import { capSuffixStart, formField, node } from "./dom.mjs";
 import { canCreate, currentIdentity } from "./permissions.mjs";
 import { childPath, destination, mountAt, sharedMountNote } from "./mount-paths.mjs";
 
 function copyName(cap) {
-  if (directoryKinds.has(cap.kind) && cap.kind !== "markdown") return `${cap.name} 副本`;
-  const dot = cap.name.lastIndexOf(".");
+  const dot = capSuffixStart(cap);
   return dot > 0 ? `${cap.name.slice(0, dot)} 副本${cap.name.slice(dot)}` : `${cap.name} 副本`;
 }
 

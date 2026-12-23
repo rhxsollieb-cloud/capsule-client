@@ -6,9 +6,9 @@ import { readTextInput, TEXT_INPUT_LIMIT } from "../commands/input.mjs";
 import { virtualPath } from "../operations/mounts.mjs";
 import { capsuleName } from "../system/paths.mjs";
 import { inspectImportDirectory } from "./archive.mjs";
+import { directoryImportKinds, documentEntry, pageEntries, singleKinds } from "../../web/capsule-kinds.mjs";
 
-const directoryKinds = ["markdown", "files", "code"];
-const fileKinds = ["markdown", "text", "image", "audio", "video", "excel", "word", "file", "database"];
+const fileKinds = [...Object.keys(pageEntries), ...singleKinds, "database"];
 const fields = new Set(["file", "directory", "name", "kind", "description", "path"]);
 const invalid = (message) => Object.assign(new Error(message), { code: "BAD_REQUEST", status: 400 });
 
@@ -46,13 +46,14 @@ async function fileSource(input, file, verify) {
   const info = await lstat(file);
   if (!info.isFile()) throw invalid(`导入需要实际的普通文件：${file}`);
   const { kind } = input;
-  const text = ["markdown", "text"].includes(kind);
+  const page = documentEntry(kind);
+  const text = kind === "text" || Boolean(page);
   if (kind === "database") await verifySqlite(file);
   if (text && info.size <= TEXT_INPUT_LIMIT) {
     const body = await readTextInput(file);
     if (Buffer.byteLength(JSON.stringify({ ...input, body })) <= TEXT_INPUT_LIMIT) input.body = body;
   }
-  const entry = kind === "markdown" ? "README.md" : kind === "database" ? "data.sqlite" : undefined;
+  const entry = kind === "database" ? "data.sqlite" : page;
   const bytes = input.body === undefined ? info.size : Buffer.byteLength(input.body);
   const blobIds = await inspectSourceBytes(file, bytes, { body: input.body, verify: verify && kind !== "database", text: text && info.size > TEXT_INPUT_LIMIT });
   return { file, bytes, entry, blobIds };
@@ -74,7 +75,7 @@ export async function planImport(manifest, directory, { verify } = {}) {
     if (names.has(key)) throw invalid(`清单内名称重复：${name}`);
     names.add(key);
     const { kind = "markdown", description = "" } = item;
-    if (!(sourceType === "directory" ? directoryKinds : fileKinds).includes(kind)) throw invalid(`清单第${index + 1}项的来源与类别不匹配`);
+    if (!(sourceType === "directory" ? directoryImportKinds : fileKinds).includes(kind)) throw invalid(`清单第${index + 1}项的来源与类别不匹配`);
     if (typeof description !== "string" || description.length > 180) throw invalid(`简述最多180字符：${name}`);
     const path = item.path === undefined ? undefined : virtualPath(item.path, { root: false });
     if (path && posix.basename(path) !== name) throw invalid(`挂载末段必须等于胶囊名称：${path}`);

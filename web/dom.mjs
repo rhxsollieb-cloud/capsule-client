@@ -1,3 +1,8 @@
+import { directoryKinds, isHtmlPage } from "./capsule-kinds.mjs";
+
+export { directoryKinds };
+export { documentEntry, kindLabels } from "./capsule-kinds.mjs";
+
 export function node(tag, className = "", text) {
   const element = document.createElement(tag);
   if (className) element.className = className;
@@ -25,11 +30,14 @@ export function replace(element, ...children) {
   element.replaceChildren(...children.filter(Boolean));
 }
 
-export const directoryKinds = new Set(["files", "database", "code", "markdown"]);
-export const kindLabels = {
-  text: "文本", image: "图片", audio: "音频", video: "视频", excel: "Excel",
-  word: "Word", file: "文件", files: "文件集合", database: "SQLite 数据库", code: "Skill", markdown: "Markdown · 正文与附件",
-};
+export function capSuffixStart({ name, kind }) {
+  if (directoryKinds.has(kind) && kind !== "markdown" && !isHtmlPage(kind, name)) return -1;
+  return name.lastIndexOf(".");
+}
+
+export function entryIcon(kind, path) {
+  return isHtmlPage(kind, path) ? "html" : fileKind(path);
+}
 
 export function fileKind(name, kind = "file") {
   if (["image", "audio", "video", "excel", "word", "text"].includes(kind)) return kind;

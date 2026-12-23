@@ -1,8 +1,8 @@
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { checkedReadPage } from "../../web/read-record.mjs";
+import { bodyEntries } from "../../web/capsule-kinds.mjs";
 
 const TEXT_BYTES = 1024 * 1024;
-const bodyEntries = { markdown: "README.md", code: "SKILL.md", files: "说明.md", database: "说明.md" };
 
 export function detailsEntry({ name, kind }) {
   if (kind === "text") return name;

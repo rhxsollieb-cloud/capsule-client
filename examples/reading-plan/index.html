@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>阅读计划</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./plan.mjs"></script>
+</head>
+<body>
+  <main>
+    <header><b>阅读计划</b><a href="./pages/method.html">估算方式 ↗</a></header>
+    <h1>读完这份书单还要<br><output id="days" aria-live="polite">…</output> 天</h1>
+    <label for="pace">每天阅读 <strong id="amount">20</strong> 页</label>
+    <input id="pace" type="range" min="5" max="60" step="5" value="20">
+    <ol id="books" aria-label="书单"></ol>
+    <footer id="summary" role="status">正在读取书单…</footer>
+  </main>
+</body>
+</html>

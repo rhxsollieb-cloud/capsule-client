@@ -9,12 +9,11 @@ import { withCacheLock } from "./lock.mjs";
 import { findCachedHead } from "./metadata.mjs";
 import { cacheDirectory } from "./sync.mjs";
 import { originalsPath } from "./media-sync.mjs";
+import { defaultOriginals, directoryKinds } from "../../web/capsule-kinds.mjs";
 
 function originalPath(kind, name, entry) {
   if (entry !== undefined) return entry;
-  if (kind === "markdown") return "README.md";
-  if (kind === "code") return "SKILL.md";
-  if (kind === "files" || kind === "database") return undefined;
+  if (directoryKinds.has(kind)) return defaultOriginals[kind];
   return name;
 }
 

@@ -169,7 +169,7 @@ export class TextEditor {
       draft.baseCommit = saved.commit;
       draft.dirty = draft.body !== sentBody;
       if (this.current === context) this.current.remote = false;
-      this.onSaved(saved, { reload: false });
+      this.onSaved(saved, { reload: false, currentEntry: this.current === context ? entry : undefined });
       return saved;
     } catch (error) {
       draft.error = saveErrorRecord(error);

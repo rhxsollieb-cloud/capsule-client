@@ -39,6 +39,20 @@ async function unzip(response) {
   return files;
 }
 
+test("HTML 可下载入口原件，ZIP 保留根部 index.html 和页面的相对资源路径", { skip: missingServer }, async (t) => {
+  const { caps, get } = await setup(t);
+  const body = '<script src="assets/page.js"></script>';
+  const cap = await caps.create({ name: "页面", kind: "html", body });
+  const script = "document.title = '页面';";
+  await caps.write(cap.name, { entry: "assets/page.js", body: script, token: cap.token });
+  const [entry, archive] = downloadItems(cap);
+  assert.equal(entry.download, "index.html");
+  assert.equal(await (await get(entry.href)).text(), body);
+  const files = await unzip(await get(archive.href));
+  assert.equal(files.get("页面/index.html").toString(), body);
+  assert.equal(files.get("页面/assets/page.js").toString(), script);
+});
+
 test("按虚拟位置打包，保留多挂载、正文、附件和其他目录内的 README，隔离未选分支", { skip: missingServer }, async (t) => {
   const { ui, api, caps, get, reads, directory } = await setup(t);
   const root = await caps.create({ name: "课程.md", kind: "markdown", body: "总述" });

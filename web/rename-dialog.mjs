@@ -1,5 +1,5 @@
 import { action } from "./api.mjs";
-import { directoryKinds, formField, node } from "./dom.mjs";
+import { capSuffixStart, formField, node } from "./dom.mjs";
 import { canEdit, currentIdentity } from "./permissions.mjs";
 
 export function renameProjection(result) {
@@ -30,8 +30,8 @@ export function renameDialog({ dialogs, draftState, finishOffice, onRenamed }, i
   input.required = true;
   input.maxLength = 180;
   input.autocomplete = "off";
-  const suffix = item.name.lastIndexOf(".");
-  const keepSuffix = suffix > 0 && (!directoryKinds.has(item.kind) || item.kind === "markdown");
+  const suffix = capSuffixStart(item);
+  const keepSuffix = suffix > 0;
   const scope = node("div", "rename-scope");
   const submit = node("button", "button primary", "预览改名");
   submit.type = "submit";

@@ -18,6 +18,7 @@ import { ownerProof } from "../skills/peer-session.mjs";
 import { checkDelegationRoute, skillActor } from "./skill-delegation.mjs";
 import { clientNotices } from "../system/client-notices.mjs";
 import { browserReadSignal } from "./read-signal.mjs";
+import { HtmlPreviews } from "./html-preview.mjs";
 
 export function createUiApplication({
   config,
@@ -40,6 +41,7 @@ export function createUiApplication({
   let changingIdentity = false;
   let activeRequests = 0;
   let subscriptions = new AbortController();
+  const previews = new HtmlPreviews();
   const beforeChange = async () => {
     const deadline = Date.now() + 2000;
     while (activeRequests && Date.now() < deadline) await delay(20);
@@ -47,6 +49,7 @@ export function createUiApplication({
     await skills.close();
   };
   const changed = () => {
+    previews.clear();
     subscriptions.abort();
     subscriptions = new AbortController();
     config = authentication.config;
@@ -112,9 +115,12 @@ export function createUiApplication({
         }
         const actor = skillActor(request, input, { api, skills, connectionKey: authentication.store.key });
         requestApi = actor.api;
-        const reading = ["read", "details"].includes(input.action) ? browserReadSignal(request, response, { timeoutMs: 120000 }) : null;
+        const reading = ["read", "details", "html-open"].includes(input.action) ? browserReadSignal(request, response, { timeoutMs: 120000 }) : null;
         try {
-          return json(response, 200, await performAction(actor.api, input, { skills: actor.skills, lease: request.headers["x-capsule-lease"], signal: reading?.signal }));
+          return json(response, 200, await performAction(actor.api, input, {
+            skills: actor.skills, lease: request.headers["x-capsule-lease"], signal: reading?.signal,
+            previews, parentOrigin: base.origin,
+          }));
         } finally { reading?.dispose(); }
       }
       if (url.pathname === "/ui/upload") {
@@ -175,7 +181,7 @@ export function createUiApplication({
     },
     async close() {
       subscriptions.abort();
-      try { await skills.close?.(); }
+      try { await Promise.all([previews.close(), skills.close?.()]); }
       finally {
         if (server.listening)
           await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
