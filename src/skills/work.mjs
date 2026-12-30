@@ -16,7 +16,7 @@ export function skillWork({ scope, incarnation } = {}) {
       account ??= current;
       if (account !== current) throw denied();
       const api = scope ? await workScope(outer, scope, incarnation ?? env.CAPSULE_SCOPE_INCARNATION,
-        op === "context" || input?.fresh === true) : outer;
+        op === "context" && !incarnation || input?.fresh === true) : outer;
       incarnation ??= api.scope?.incarnation;
       if (incarnation !== api.scope?.incarnation) throw denied();
       return workingCopy(api)[op](input);

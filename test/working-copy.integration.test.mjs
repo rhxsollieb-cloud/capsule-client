@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { writeFile, readFile } from "node:fs/promises";
+import { writeFile, readFile, stat } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { ApiClient } from "../src/api/client.mjs";
 import { configuredConnection } from "../src/operations/auth.mjs";
 import { createSkillClient } from "../src/skills/client.mjs";
 import { main } from "../src/cli.mjs";
-import { workingCopy } from "../src/work/service.mjs";
+import { overview, workingCopy } from "../src/work/service.mjs";
 import { transaction } from "../src/work/store.mjs";
 import { performAction } from "../src/ui/actions.mjs";
 import { missingServer, serverFixture } from "./serverFixture.mjs";
@@ -148,4 +148,145 @@ integration("内部库独立且固定宿主，进程内 CLI 离线读取已授�
     { stdout: { write: chunk => { output += chunk; } }, stderr: process.stderr }), 0);
   assert.equal(JSON.parse(output).revision, scoped.revision);
   await delay(1);
+});
+
+integration("保存过程中进程退出，重启只查询真实事件和落地原件", async ({ env, clientHome, opened, save, w, cli, name, directory }) => {
+  const { execFile } = await import("node:child_process");
+  const { promisify } = await import("node:util");
+  const job = await save(opened.revision, "退出时已送达");
+  const child = join(directory,"exit.mjs");
+  await writeFile(child, `
+    import { ApiClient } from "${new URL("../src/api/client.mjs", import.meta.url)}";
+    import { configuredConnection } from "${new URL("../src/operations/auth.mjs", import.meta.url)}";
+    import { overview, workingCopy } from "${new URL("../src/work/service.mjs", import.meta.url)}";
+    const api = new ApiClient(configuredConnection(), async (url, init) => {
+      const response = await fetch(url, init);
+      if (response.ok && init.method === "PUT") process.exit(47);
+      return response;
+    });
+    await workingCopy(api).flush();`);
+  await assert.rejects(promisify(execFile)(process.execPath, [child], { env: { ...process.env,...env } }), { code: 47 });
+  assert.equal((await w.status({ id: job.id })).state, "sending");
+  await transaction(clientHome, db => db.exec("UPDATE work_jobs SET deadline=0"));
+  await cli("work","flush");
+  assert.equal((await w.status({ id: job.id })).state, "confirmed");
+  assert.equal((await cli("history",name)).items.length, 2);
+});
+
+integration("持久事件编号优先查询，跨入口撤权通知会阻止离线读取", async ({ config, name, w, save, opened, clientHome }) => {
+  const job = await save(opened.revision, "事件确认");
+  let eventId, queries = 0, sends = 0;
+  const proxy = workingCopy(new ApiClient(config, async (url, init) => {
+    if (init.method === "PUT") {
+      sends++;
+      eventId = (await (await fetch(url,init)).json()).eventId;
+      return Response.json({ code: "RECOVERING", eventId }, { status: 503 });
+    }
+    if (url.endsWith("/events/" + eventId)) queries++;
+    return fetch(url,init);
+  }));
+  await proxy.flush();
+  assert.equal((await w.status({ id: job.id })).eventId, eventId);
+  await transaction(clientHome, db => db.exec("UPDATE work_jobs SET due=0"));
+  await proxy.flush();
+  assert.equal((await w.status({ id: job.id })).state, "confirmed");
+  assert.deepEqual([sends,queries], [1,1]);
+  const other = new ApiClient(config, async () => Response.json({}, { status: 404 }));
+  await assert.rejects(other.json(other.path(name)), { status: 404 });
+  const offline = workingCopy(new ApiClient(config, async () => { throw Error("network"); }));
+  await assert.rejects(offline.read({ name }), { code: "NETWORK_ERROR" });
+});
+
+integration("真实会话退出、切换、重新授权和服务端撤权", async ({ cli, directory, env, api, name }) => {
+  const { Authentication } = await import("../src/operations/auth.mjs");
+  const passwordFile = join(directory, "password");
+  const password = "integration-password-1234";
+  await writeFile(passwordFile,password,{mode:0o600});
+  const auth = new Authentication({ env: { ...env, CAPSULE_TOKEN: "" } });
+  for (const username of ["first.user","second.user"])
+    await cli("user-create", username, "--role","editor","--username",username,"--password-file",passwordFile);
+  const login = async username => {
+    await auth.login({ username, password });
+    return workingCopy(auth.api());
+  };
+  const a = await login("first.user");
+  const { revision } = await a.read({ name });
+  const job = await a.submit({ name, revision, changes: [{ text: "个人草稿" }] });
+  await auth.logout();
+  await assert.rejects(a.read({ name }), { code: "WORK_ACCESS" });
+  const b = await login("second.user");
+  assert.equal((await b.status()).total, 0);
+  assert.equal((await b.read({ name })).bytes.toString(), "初稿");
+  await assert.rejects(b.status({ id: job.id }), { status: 404 });
+  const again = await login("first.user");
+  assert.equal((await again.read({ name })).bytes.toString(), "个人草稿");
+  const access = api.path(name,"access");
+  const current = await api.json(access);
+  await api.json(access,"PUT",{ revision: current.revision,permission:"none" });
+  await again.flush();
+  await assert.rejects(again.read({ name }), { status: 404 });
+  assert.equal((await cli("read",name)).body, "初稿");
+});
+
+integration("回环桥拒绝跨站，工作台重启后自行恢复内部库上传", async ({ t, cli, config, name }) => {
+  const { createUiApplication } = await import("../src/ui/application.mjs");
+  const scope = "画室";
+  await cli("create",scope,"--kind","code");
+  await cli("--scope",scope,"create",name);
+  const context = await cli("--scope",scope,"work","context");
+  const open = async () => {
+    const app = createUiApplication({ config, port: 0 });
+    await app.start();
+    const { csrfToken } = await (await fetch(app.url + "/ui/session")).json();
+    const request = (body, origin = app.url) => fetch(app.url + "/ui/action", { method: "POST",
+      headers: { Origin: origin, "Content-Type":"application/json","X-Capsule-Session":csrfToken }, body: JSON.stringify(body) });
+    return { app, request };
+  };
+  const first = await open();
+  const call = (operation,input) => first.request({ action:"work",scope,incarnation:context.incarnation,operation,input }).then(r => r.json());
+  assert.equal((await first.request({ action: "work-overview" },"https://elsewhere.invalid")).status,403);
+  const { revision } = await call("read",{ name });
+  const item = await call("submit",{ name,revision,changes:[{text:"重启后确认"}] });
+  assert.equal(item.state,"queued");
+  await first.app.close();
+  const next = await open();
+  t.after(() => next.app.close());
+  let confirmed;
+  for (let i=0; i<60; i++) {
+    const page = await (await next.request({ action:"work-overview" })).json();
+    if (page.total === 0) { confirmed = true; break; }
+    await delay(100);
+  }
+  assert.ok(confirmed);
+  const opened = await (await next.request({ action: "work-overview", opened: true })).json();
+  assert.ok(opened.opened.some(item => item.scope === scope && item.name === name && item.incarnation === context.incarnation));
+  assert.equal((await cli("--scope",scope,"read",name)).body,"重启后确认");
+});
+
+test("空闲工作台查询不创建客户端目录或新数据库", { skip: missingServer }, async t => {
+  const { clientHome, application } = await serverFixture(t);
+  const api = new ApiClient({ serverUrl: application.url, token: "integration-only-token", home: clientHome });
+  assert.equal((await overview(api)).total, 0);
+  await assert.rejects(stat(clientHome), { code: "ENOENT" });
+});
+
+integration("多原件冲突保留所有分片，显式采用远程内容后阻断依赖", async ({ api, w, name }) => {
+  const target = { name: "素材", project: "合稿" };
+  const manifest = { name, project: target.project };
+  const head = await api.json("/api/capsules", "POST", { name: target.name, kind: "files" });
+  const { revision } = await w.stat(target);
+  const group = await w.submit({ ...target, revision, changes: [
+    { entry: "first", text: "一" }, { entry: "second", text: "二" },
+  ] });
+  const dependent = await w.submit({ ...manifest, revision: (await w.stat(manifest)).revision,
+    changes: [{ text: "导入" }], after: [group.id] });
+  await api.putText(target.name, "first", "服务端", head.token);
+  await w.flush();
+  const review = await w.inspect({ id: group.id, entry: "first" });
+  assert.deepEqual(review.entries.sort(), ["first", "second"]);
+  assert.equal(review.remote.toString(), "服务端");
+  await w.resolve({ id: group.id, strategy: "remote", revision: review.revision, remoteToken: review.remoteToken });
+  assert.equal((await w.recover({ id: group.id, pos: 1 })).bytes.toString(), "二");
+  assert.equal((await w.status({ id: dependent.id })).code, "DEPENDENCY_DISCARDED");
+  assert.equal((await w.read({ ...target, entry: "first" })).bytes.toString(), "服务端");
 });

@@ -20,10 +20,13 @@ export function transaction(home, operation, write = true) {
     if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE name='work_schema'").get()) {
       db.exec(`BEGIN IMMEDIATE;
         CREATE TABLE IF NOT EXISTS work_accounts (
-          auth TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL
+          auth TEXT PRIMARY KEY, owner TEXT NOT NULL, expires INTEGER NOT NULL, principal TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS work_hosts (
-          auth TEXT, host TEXT, incarnation TEXT NOT NULL, PRIMARY KEY(auth,host)
+          auth TEXT, host TEXT, incarnation TEXT NOT NULL, checked INTEGER NOT NULL, PRIMARY KEY(auth,host)
+        );
+        CREATE TABLE IF NOT EXISTS work_directories (
+          auth TEXT, host TEXT, page TEXT, expires INTEGER, body TEXT, PRIMARY KEY(auth,page)
         );
         CREATE TABLE IF NOT EXISTS work_spaces (
           space TEXT PRIMARY KEY, owner TEXT NOT NULL, auth TEXT NOT NULL,
@@ -38,7 +41,7 @@ export function transaction(home, operation, write = true) {
         );
         CREATE TABLE IF NOT EXISTS work_jobs (
           seq INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, space TEXT NOT NULL,
-          fingerprint TEXT NOT NULL, previous TEXT NOT NULL, merge_key TEXT,
+          fingerprint TEXT NOT NULL, previous TEXT NOT NULL, initial_token TEXT NOT NULL, initial_head TEXT NOT NULL, merge_key TEXT,
           state TEXT NOT NULL, successor TEXT, created INTEGER NOT NULL,
           total INTEGER NOT NULL, done INTEGER DEFAULT 0, attempts INTEGER DEFAULT 0,
           due INTEGER DEFAULT 0, claim TEXT, deadline INTEGER DEFAULT 0,

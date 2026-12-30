@@ -17,13 +17,15 @@ export function nativeEntry(row, value) {
 
 export function prepare(row, input) {
   const { revision, changes, mergeKey = null, requestId = randomUUID(), after = [] } = input;
-  if (!/^[a-f0-9-]{36}$/i.test(requestId) || typeof requestId !== "string" ||
+  if (typeof requestId !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId) ||
       typeof revision !== "string" || !revision || !Array.isArray(changes) || !changes.length || changes.length > 1000 ||
       !Array.isArray(after) || after.length > 100 || after.some(id => typeof id !== "string"))
     throw invalid("需要工作版本、有效请求编号、依赖列表和 1–1000 项变更");
   const seen = new Set();
   let size = 0;
   const parts = changes.map(change => {
+    if (!change || typeof change !== "object" || Object.keys(change).some(field =>
+      !["entry","text","bytes","base64","delete"].includes(field))) throw invalid("变更包含未知字段");
     const entry = nativeEntry(row, change.entry);
     if (seen.has(entry)) throw invalid("一次提交不可重复操作同一路径");
     seen.add(entry);
@@ -79,8 +81,8 @@ export function enqueue(db, user, space, change) {
     db.prepare("UPDATE work_jobs SET state='merged',successor=? WHERE id=?").run(id, tail.id);
     db.prepare("DELETE FROM work_parts WHERE id=?").run(tail.id);
   }
-  db.prepare(`INSERT INTO work_jobs(id,space,fingerprint,previous,merge_key,state,created,total,due)
-    VALUES(?,?,?,?,?,'queued',?,?,?)`).run(id, space, fingerprint, revision, mergeKey, Date.now(), parts.length,
+  db.prepare(`INSERT INTO work_jobs(id,space,fingerprint,previous,initial_token,initial_head,merge_key,state,created,total,due)
+    VALUES(?,?,?,?,?,?,?,'queued',?,?,?)`).run(id, space, fingerprint, revision, row.token, row.head, mergeKey, Date.now(), parts.length,
       mergeKey ? Date.now() + 250 : 0);
   const insert = db.prepare("INSERT INTO work_parts(id,pos,entry,bytes) VALUES(?,?,?,?)");
   parts.forEach(({ entry, bytes }, pos) => insert.run(id, pos, entry, bytes));

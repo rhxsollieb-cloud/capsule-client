@@ -1,5 +1,5 @@
 import { mountPage } from "../operations/mounts.mjs";
-import { checkLogin, network } from "./access.mjs";
+import { checkLogin, lifetime, network } from "./access.mjs";
 import { denied, key, transaction } from "./store.mjs";
 
 // Directory snapshots are navigation hints, never permission to open a Cap.
@@ -10,14 +10,14 @@ export async function directory(api, user, { path = "/", limit = 30, offset = 0 
   const { home, auth } = user;
   const access = fn => transaction(home, db => {
     checkLogin(api);
-    db.exec(`CREATE TABLE IF NOT EXISTS work_directories(
-      auth TEXT, host TEXT, page TEXT, expires INTEGER, body TEXT, PRIMARY KEY(auth,page))`);
+    if (!db.prepare("SELECT 1 FROM work_hosts WHERE auth=? AND host=? AND incarnation=? AND checked>?")
+      .get(auth, api.scope.name, api.scope.incarnation, Date.now() - lifetime)) throw denied();
     return fn(db);
   });
   try {
     const { page } = await mountPage(api, { path, limit, offset });
     await access(db => db.prepare("INSERT OR REPLACE INTO work_directories VALUES(?,?,?,?,?)")
-      .run(auth, api.scope.name, pageKey, Math.min(user.expires, Date.now() + 43200000), JSON.stringify(page)));
+      .run(auth, api.scope.name, pageKey, Math.min(user.expires, Date.now() + lifetime), JSON.stringify(page)));
     return page;
   } catch (error) {
     if ([401,403,404,409].includes(error.status)) await access(db =>

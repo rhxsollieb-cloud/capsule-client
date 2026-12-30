@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { scopedApi } from "../api/scope.mjs";
-import { checkGrant, checkLogin, getHead, network, revoke, root, versionEvent } from "./access.mjs";
+import { checkGrant, checkLogin, getHead, lifetime, network, revoke, root, versionEvent } from "./access.mjs";
 import { active, denied, invalid, issue, jobRow, spaceRow, transaction } from "./store.mjs";
 import { original } from "./copy.mjs";
 
@@ -82,8 +82,9 @@ function confirm(db, task, saved) {
 function failure(error, sending, query) {
   if (error.terminal) return error.terminal;
   if (query) return "uncertain";
+  if (sending && (error.eventId || error.uncertain)) return "uncertain";
   if (error.code === "EVENT_BUSY" || [423,429].includes(error.status)) return "queued";
-  if (sending && (error.eventId || error.uncertain || !error.status || error.status >= 500)) return "uncertain";
+  if (sending && (!error.status || error.status >= 500)) return "uncertain";
   if (error.status === 409 || error.status === 412) return "conflict";
   if (!sending && (network(error) || error.status >= 500)) return "queued";
   return "failed";
@@ -108,7 +109,7 @@ async function processPart(api, user, task) {
       const current = spaceRow(db, row.space);
       if (current.token !== row.token) throw issue("VERSION_CONFLICT", "工作副本基线已变化");
       db.prepare("UPDATE work_spaces SET auth=?,checked=?,expires=?,editable=1 WHERE space=?")
-        .run(user.auth, Date.now(), Math.min(user.expires, Date.now() + 43200000), row.space);
+        .run(user.auth, Date.now(), Math.min(user.expires, Date.now() + lifetime), row.space);
       checkGrant(db, user, spaceRow(db, row.space), true);
       if (!query) {
         db.prepare("UPDATE work_parts SET baseline=?,before_head=? WHERE id=? AND pos=?")
@@ -124,7 +125,7 @@ async function processPart(api, user, task) {
     await owned(db => confirm(db, task, result));
   } catch (error) {
     const state = failure(error, sending, query);
-    if ([401,403,404].includes(error.status) && !query) await revoke(user, row.space, error);
+    if ([401,403].includes(error.status) || error.status === 404 && !part.event) await revoke(user, row.space, error);
     const event = part.event ?? (state === "uncertain" ? error.eventId : null) ?? null;
     await owned(db => {
       if (event) db.prepare("UPDATE work_parts SET event=? WHERE id=? AND pos=?").run(event, job.id, part.pos);
@@ -135,13 +136,13 @@ async function processPart(api, user, task) {
   }
 }
 
-export async function drain(api, user, { all = false, concurrency = 2, limit = 32, force = false } = {}) {
+export async function drain(api, user, { all = false, concurrency = 2, limit = 32, force = false, stopped = () => false } = {}) {
   if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4 ||
       !Number.isInteger(limit) || limit < 1 || limit > 1000 || all && api !== root(api)) throw invalid("同步范围或并发数无效");
   let count = 0;
   const seen = new Set();
   async function consume() {
-    while (count < limit) {
+    while (count < limit && !stopped()) {
       checkLogin(api);
       const task = await transaction(user.home, db => {
         if (count >= limit) return;

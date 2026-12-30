@@ -9,3 +9,6 @@
 #work-dialog pre, #work-dialog textarea { width: 100%; font: 13px/1.6 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 38vh; overflow: auto; }
 #work-dialog textarea { min-height: 24vh; }
 #work-dialog code, #work-dialog button { white-space: normal; overflow-wrap: anywhere; }
+#work-dialog details { margin-top: 10px; }
+#work-dialog summary { cursor: pointer; }
+#work-dialog details button { display: block; max-width: 100%; margin-top: 6px; text-align: left; }

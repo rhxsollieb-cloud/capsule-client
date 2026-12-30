@@ -1,3 +1,4 @@
+import { expireGrant } from "../storage/work-access.mjs";
 import { createReadStream, createWriteStream } from "node:fs";
 import { link, lstat, mkdtemp, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -78,6 +79,8 @@ export class ApiClient {
       if (typeof details.eventId === "string") error.eventId = details.eventId;
       if (typeof details.operationId === "string") error.operationId = details.operationId;
       if (Array.isArray(details.leases)) error.leases = details.leases;
+      try { await expireGrant(this, path, response.status); }
+      catch { error.message += "；本机授权缓存更新失败，请停止使用并核对工作区权限"; }
       throw error;
     }
     if (this.scope) await checkScopeResponse(this.scope, response, mutating);

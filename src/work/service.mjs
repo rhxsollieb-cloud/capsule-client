@@ -13,6 +13,7 @@ function detail(db, job, row) {
     WHERE work_deps.id=? AND state<>'confirmed'`).all(job.id).map(r => r.needs);
   if (blocked && blocked.seq < job.seq) needs.push(blocked.id);
   return { ...receipt(job), name: row.name, project: row.project, scope: row.host, incarnation: row.incarnation,
+    previous: job.previous, initialToken: job.initial_token, initialCommit: job.initial_head,
     created: job.created, attempts: job.attempts, due: job.due, needs,
     parts: db.prepare("SELECT entry,baseline,before_head AS beforeCommit,event AS eventId,actual AS [commit] FROM work_parts WHERE id=? ORDER BY pos").all(job.id) };
 }
@@ -78,7 +79,7 @@ export function workingCopy(api) {
     const user = await identity(api);
     switch (op) {
       case "directory": return directory(api, user, input);
-      case "context": return { scope: api.scope?.name, incarnation: api.scope?.incarnation, owner: user.owner };
+      case "context": return { scope: api.scope?.name, incarnation: api.scope?.incarnation, owner: user.owner, principalId: user.principal };
       case "stat": return read(api, user, input, true);
       case "read": return read(api, user, input);
       case "submit": return submit(api, user, input);
@@ -108,7 +109,16 @@ export async function overview(api, input = {}) {
   if (api !== root(api)) throw denied();
   const user = await identity(api, { cachedOnly: true });
   if (!user) return { items: [], total: 0, counts: {} };
-  return status(api, user, { limit: input.limit, offset: input.offset }, true);
+  const value = await status(api, user, { limit: input.limit, offset: input.offset }, true);
+  if (!input.opened) return value;
+  const opened = await transaction(user.home, db => db.prepare(`
+    SELECT s.name,s.project,s.host AS scope,s.incarnation,b.entry,s.head AS [commit]
+    FROM work_spaces s JOIN work_base b USING(space)
+    WHERE s.auth=? AND s.owner=? AND s.expires>? AND b.bytes IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM work_jobs j WHERE j.space=s.space AND ${active})
+    ORDER BY s.checked DESC,b.rowid DESC LIMIT 20`).all(user.auth, user.owner, Date.now()), false);
+  checkLogin(api);
+  return { ...value, opened, principalId: user.principal };
 }
 
 export function background(api, onError) {
@@ -117,7 +127,7 @@ export function background(api, onError) {
     if (closed || running || !api.config?.token) return;
     running = (async () => {
       const user = await identity(api, { cachedOnly: true });
-      if (user && !closed) await drain(api, user, { all: true });
+      if (user && !closed) await drain(api, user, { all: true, stopped: () => closed });
     })().catch(onError).finally(() => { running = null; });
   }
   const timer = setInterval(tick, 1250);

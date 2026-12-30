@@ -28,6 +28,7 @@ const theme = initializeTheme();
 let shell;
 let toastTimer;
 let authenticated = false;
+let offlineWork = false;
 let lastPrincipal;
 let lastServerUrl;
 let lastOfficeUrl;
@@ -175,7 +176,7 @@ function applyIdentity(identity) {
   if (changed) tree.render();
 }
 const administration = new Administration({ onError, onIdentity: applyIdentity, getCap: () => workspace.cap });
-const workSync = syncPanel({ enabled: () => authenticated, onError, selection() {
+const workSync = syncPanel({ enabled: () => authenticated || offlineWork, onError, selection() {
   const current = workspace.editor.current;
   if (current && current.cap.name === workspace.cap?.name && current.saveAction === "save")
     return { name: current.cap.name, entry: current.entry };
@@ -217,6 +218,7 @@ window.addEventListener("beforeunload", (event) => {
 async function connectNow() {
   updates.stop();
   workSync.reset();
+  offlineWork = false;
   authenticated = false;
   try {
     shell.setConnection(false, "连接中");
@@ -229,6 +231,19 @@ async function connectNow() {
     const status = await connectionStatus();
     if (!status.authenticated) {
       authenticated = false;
+      if (status.code === "NETWORK_ERROR") {
+        const local = await action("work-overview", { limit: 1, opened: true }).catch(() => null);
+        if (local?.principalId && (local.total || local.opened?.length) &&
+            (!lastPrincipal || lastPrincipal.id === local.principalId && session.serverUrl === lastServerUrl)) {
+          offlineWork = true;
+          lastPrincipal ??= { id: local.principalId };
+          lastServerUrl = session.serverUrl;
+          lastOfficeUrl = session.officeEditorUrl;
+          shell.setConnection(false, "离线 · 点击重连");
+          workSync.wake();
+          return;
+        }
+      }
       shell.setConnection(false, status.error || "请连接并登录");
       await connection.open({ required: true, identity: lastPrincipal });
       return;
@@ -286,4 +301,7 @@ startPolling(async () => {
     if (isSessionFailure(error)) await connect();
   }
 }, { interval: 30000, enabled: () => authenticated });
+startPolling(async () => {
+  if ((await connectionStatus()).authenticated) await connect();
+}, { interval: 10000, enabled: () => offlineWork && !hasDrafts() });
 await connect();

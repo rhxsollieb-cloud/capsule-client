@@ -1,8 +1,9 @@
+import { grantKey, hasWorkStore } from "../storage/work-access.mjs";
 import { readScope, scopedApi } from "../api/scope.mjs";
 import { capsuleName } from "../system/paths.mjs";
 import { denied, first, invalid, issue, key, spaceRow, stale, transaction } from "./store.mjs";
 
-const lifetime = 12 * 60 * 60 * 1000;
+export const lifetime = 12 * 60 * 60 * 1000;
 export const recent = 60000;
 export const network = error => error.code === "NETWORK_ERROR" || error.name === "TimeoutError";
 export const root = api => api.outer ?? api;
@@ -18,11 +19,17 @@ export async function identity(api, { cachedOnly = false } = {}) {
   checkLogin(api);
   const outer = root(api);
   const { home, serverUrl, connectionKey, token, sessionExpiresAt, development } = outer.config;
-  const auth = key(serverUrl, connectionKey, token, development?.root);
+  if (cachedOnly && !hasWorkStore(home)) return;
+  const auth = grantKey(outer.config);
   const previous = await transaction(home, db =>
     db.prepare("SELECT * FROM work_accounts WHERE auth=? AND expires>?").get(auth, Date.now()), false);
   if (previous) return { ...previous, home };
-  if (cachedOnly) return;
+  if (cachedOnly) {
+    // New session: only wake a dormant queue for this connection after
+    // authenticating the current account online.
+    const pending = await transaction(home, db => db.prepare("SELECT 1 FROM work_jobs WHERE state NOT IN ('confirmed','merged','discarded') LIMIT 1").get(), false);
+    if (!pending) return;
+  }
   const { principal } = development ? { principal: { id: "development" } } : await outer.json("/api/access/me");
   if (!principal?.id) throw denied();
   const expires = Math.min(...[sessionExpiresAt, principal.expiresAt].filter(Boolean).map(Date.parse),
@@ -30,30 +37,35 @@ export async function identity(api, { cachedOnly = false } = {}) {
   if (!(expires > Date.now())) throw denied();
   const owner = key(serverUrl, connectionKey, development?.root, principal.id);
   checkLogin(api);
-  await transaction(home, db => db.prepare("INSERT OR REPLACE INTO work_accounts VALUES(?,?,?)").run(auth, owner, expires));
-  return { auth, home, owner, expires };
+  await transaction(home, db => db.prepare("INSERT OR REPLACE INTO work_accounts VALUES(?,?,?,?)").run(auth, owner, expires, principal.id));
+  return { auth, home, owner, expires, principal: principal.id };
 }
 
 export async function workScope(outer, name, expected, fresh = false) {
   name = capsuleName(name);
   const { home, auth } = await identity(outer);
   const prior = await transaction(home, db =>
-    db.prepare("SELECT incarnation FROM work_hosts WHERE auth=? AND host=?").get(auth, name), false);
+    db.prepare("SELECT incarnation,checked FROM work_hosts WHERE auth=? AND host=?").get(auth, name), false);
   if (prior && expected && expected !== prior.incarnation && !fresh) throw denied();
   let incarnation = prior?.incarnation;
-  if (!incarnation || fresh) {
+  if (!incarnation || fresh || Date.now() - prior.checked >= recent) {
     try {
       ({ incarnation } = await readScope(outer, name, expected));
     } catch (error) {
-      if (!network(error) || !prior) {
+      if (!network(error) || !prior || Date.now() - prior.checked >= lifetime || expected && expected !== prior.incarnation) {
         if ([401,403,404,409].includes(error.status))
-          await transaction(home, db => db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE auth=? AND host=?").run(auth, name));
+          await transaction(home, db => {
+            db.prepare("DELETE FROM work_hosts WHERE auth=? AND host=?").run(auth, name);
+            db.prepare("DELETE FROM work_directories WHERE auth=? AND host=?").run(auth, name);
+            db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE auth=? AND host=?").run(auth, name);
+          });
         throw error;
       }
+      return scopedApi(outer, name, incarnation);
     }
     await transaction(home, db => {
       db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE auth=? AND host=? AND incarnation<>?").run(auth, name, incarnation);
-      db.prepare("INSERT OR REPLACE INTO work_hosts VALUES(?,?,?)").run(auth, name, incarnation);
+      db.prepare("INSERT OR REPLACE INTO work_hosts VALUES(?,?,?,?)").run(auth, name, incarnation, Date.now());
     });
   }
   return scopedApi(outer, name, incarnation);
@@ -78,10 +90,16 @@ export async function revoke(user, space, error) {
   if (![401,403,404,409].includes(error.status)) return;
   await transaction(user.home, db => {
     if (error.status === 401) {
+      db.prepare("DELETE FROM work_directories WHERE auth=?").run(user.auth);
       db.prepare("DELETE FROM work_hosts WHERE auth=?").run(user.auth);
       db.prepare("DELETE FROM work_accounts WHERE auth=?").run(user.auth);
       db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE auth=?").run(user.auth);
-    } else db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE space=? AND owner=?").run(space, user.owner);
+    } else {
+      const row = spaceRow(db, space);
+      if (row?.host) db.prepare("DELETE FROM work_directories WHERE auth=? AND host=?").run(user.auth, row.host);
+      if (row) db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE owner=? AND host=? AND incarnation=? AND name=?")
+        .run(user.owner, row.host, row.incarnation, row.name);
+    }
   });
 }
 
@@ -113,7 +131,13 @@ export async function authorize(api, user, input, { fresh = false, online = fals
     if (prior && head.token !== prior.token && await versionEvent(api, t.name, prior.head) !== prior.anchor)
       throw issue("WORK_REPLACED", "原胶囊已被替换，原工作副本已隔离");
   } catch (error) {
-    if (network(error) && reusable && !online) return prior;
+    if (network(error) && reusable && !online) {
+      // A failed probe never extends the actual offline grant. Avoid a new
+      // request on every keystroke while the network remains unreachable.
+      await transaction(t.home, db => db.prepare("UPDATE work_spaces SET checked=? WHERE space=? AND auth=? AND checked=?")
+        .run(now - recent + 5000, prior.space, t.auth, prior.checked));
+      return prior;
+    }
     await revoke(user, t.space, error);
     throw error;
   }

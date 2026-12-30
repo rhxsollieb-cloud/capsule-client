@@ -42,6 +42,7 @@ export function syncPanel({ enabled, onError, selection }) {
     const info = node("p", "", labels[record.state] + " · 正式基线 " + shortCommit(record.commit));
     const actions = node("div", "button-group");
     const save = async strategy => {
+      if (!current()) throw new Error("会话已变化，请保留输入并重新核对身份");
       if (review && !window.confirm("归档这个工程当前全部未确认操作，按核对结果继续？")) return;
       const changes = [{ entry: target.entry, text: editor.value }];
       const input = review ? { id: item.id, strategy, revision: record.revision, remoteToken: record.remoteToken, changes } :
@@ -77,7 +78,7 @@ export function syncPanel({ enabled, onError, selection }) {
 
   async function list(offset = 0) {
     const current = valid();
-    const data = await action("work-overview", { offset, limit: 20 });
+    const data = await action("work-overview", { offset, limit: 20, opened: !offset });
     if (!current()) return;
     const title = node("h2", "", "本机同步 · " + syncLabel(data));
     const items = node("div", "work-items");
@@ -92,6 +93,15 @@ export function syncPanel({ enabled, onError, selection }) {
       for (const { entry } of item.parts)
         group.append(button(entry || item.name, run(() => open(item, entry, ["conflict","failed","uncertain"].includes(item.state)))));
       items.append(group);
+    }
+    if (data.opened?.length) {
+      const recent = node("details");
+      recent.append(node("summary", "", "最近的工作副本"));
+      for (const record of data.opened) {
+        const title = [record.scope, record.name, record.entry, shortCommit(record.commit)].filter(Boolean).join(" / ");
+        recent.append(button(title, run(() => open(record, record.entry))));
+      }
+      items.append(recent);
     }
     const controls = node("div", "button-group");
     if (offset) controls.append(button("上一页", run(() => list(offset - 20))));
@@ -110,7 +120,7 @@ export function syncPanel({ enabled, onError, selection }) {
     indicator.classList.toggle("work-warning", !!(data.counts.failed || data.counts.conflict || data.counts.uncertain));
   }, { interval: 3000, enabled, onError: () => { indicator.textContent = "同步状态未知"; } });
   return { wake: poll.wake, dirty: () => dirty, reset() {
-    generation++;
+    if (!dirty) generation++;
     indicator.textContent = "本机同步";
     if (!dirty && dialog.open) dialog.close();
   } };

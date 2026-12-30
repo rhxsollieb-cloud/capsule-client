@@ -58,8 +58,9 @@ export async function conflict(api, user, input, resolve = false) {
   const target = await transaction(user.home, db => locate(db, api, user, id), false);
   const row = await authorize(api, user, target, { online: true });
   const head = await getHead(api, row.name);
+  if (head.token !== row.token && await versionEvent(api, row.name, row.head) !== row.anchor) throw stale();
   if (resolve && (row.revision !== revision || head.token !== remoteToken)) throw stale();
-  const entry = nativeEntry(row, input.entry);
+  const entry = resolve ? undefined : nativeEntry(row, input.entry);
   if (resolve) head.eventId = await versionEvent(api, row.name, head.commit);
   const change = resolve && strategy === "merge" ? prepare(row, input) : null;
   let remote;
@@ -74,7 +75,7 @@ export async function conflict(api, user, input, resolve = false) {
   return transaction(user.home, db => {
     const current = checkGrant(db, user, spaceRow(db, row.space), resolve);
     const job = first(db, row.space);
-    if (job?.id !== id || current.revision !== row.revision || current.token !== row.token ||
+    if (job?.claim || job?.id !== id || current.revision !== row.revision || current.token !== row.token ||
         !["conflict", "failed", "uncertain"].includes(job.state)) throw stale();
     if (!resolve) {
       const entries = db.prepare(`SELECT DISTINCT entry FROM work_parts JOIN work_jobs USING(id)
@@ -89,10 +90,15 @@ export async function conflict(api, user, input, resolve = false) {
     // Keep all original payloads for recovery. Never replay a dependent
     // snapshot built from a branch the caller just abandoned.
     db.prepare(`UPDATE work_jobs SET state='discarded' WHERE space=? AND ${active}`).run(row.space);
+    db.prepare(`UPDATE work_jobs SET state='failed',code='DEPENDENCY_DISCARDED'
+      WHERE state='queued' AND id IN (SELECT d.id FROM work_deps d JOIN work_jobs j ON j.id=d.needs WHERE j.space=? AND j.state='discarded')`).run(row.space);
     db.prepare("DELETE FROM work_base WHERE space=?").run(row.space);
     db.prepare("UPDATE work_spaces SET head=?,token=?,revision=?,anchor=? WHERE space=?")
       .run(head.commit, head.token, change ? revision : head.commit, head.eventId, row.space);
-    if (change) return enqueue(db, user, row.space, change);
+    if (change) {
+      if (jobRow(db, change.id)) throw invalid("合并请使用新的请求编号");
+      return enqueue(db, user, row.space, change);
+    }
     return snapshot(db, spaceRow(db, row.space));
   });
 }

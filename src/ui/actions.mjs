@@ -25,7 +25,7 @@ const protectedActions = new Set(["save-details", "office-open", "office-save", 
 
 const allowed = {
   work: ["operation","input","scope","incarnation"],
-  "work-overview": ["limit","offset"],
+  "work-overview": ["limit","offset","opened"],
   cache: cacheFields,
   "run-space": ["apply"],
   health: [],
