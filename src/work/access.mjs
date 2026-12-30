@@ -1,4 +1,4 @@
-import { grantKey, hasWorkStore } from "../storage/work-access.mjs";
+import { expireAccount, grantKey, hasWorkStore } from "../storage/work-access.mjs";
 import { readScope, scopedApi } from "../api/scope.mjs";
 import { capsuleName } from "../system/paths.mjs";
 import { denied, first, invalid, issue, key, spaceRow, stale, transaction } from "./store.mjs";
@@ -90,10 +90,7 @@ export async function revoke(user, space, error) {
   if (![401,403,404,409].includes(error.status)) return;
   await transaction(user.home, db => {
     if (error.status === 401) {
-      db.prepare("DELETE FROM work_directories WHERE auth=?").run(user.auth);
-      db.prepare("DELETE FROM work_hosts WHERE auth=?").run(user.auth);
-      db.prepare("DELETE FROM work_accounts WHERE auth=?").run(user.auth);
-      db.prepare("UPDATE work_spaces SET expires=0,checked=0 WHERE auth=?").run(user.auth);
+      expireAccount(db, user.auth);
     } else {
       const row = spaceRow(db, space);
       if (row?.host) db.prepare("DELETE FROM work_directories WHERE auth=? AND host=?").run(user.auth, row.host);

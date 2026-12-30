@@ -112,7 +112,7 @@ export async function dispatch(args, api, context) {
   if (extension) {
     if (!api?.scope) throw new Error("请在命令前指定 --scope 宿主 Skill 名称");
     const { executeExtension } = await import("./extensions.mjs");
-    return executeExtension(api, args, context || {});
+    return executeExtension(api, args, context || {}, dispatch);
   }
   if (api?.scope) {
     requireScopedCommand(commandDefinition(args.command));

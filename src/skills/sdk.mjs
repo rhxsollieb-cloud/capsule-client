@@ -44,7 +44,7 @@ export async function openSkill({ env = process.env, hooks = [] } = {}) {
       check();
       const context = { env, stdin: process.stdin, stderr: process.stderr, hooks };
       const extension = extensionCommand(argv);
-      if (extension) return executeExtension(api, extension, context);
+      if (extension) return executeExtension(api, extension, context, dispatch);
       const args = parseArguments(argv, { scoped: true });
       requireScopedCommand(commandDefinition(args.command));
       if (args.output) throw new Error("SDK 直接返回对象，请在调用方处理显示和文件输出");

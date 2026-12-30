@@ -6,8 +6,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fingerprint } from "../cache/content-hot.mjs";
 import { seedUploads } from "../cache/content-seed.mjs";
-import { authorizeRequest, requestTarget } from "./request-policy.mjs";
-import { checkScopeResponse, routeScope } from "./scope.mjs";
+import { authorizeRequest, checkScopeResponse, requestTarget, routeScope } from "./request-policy.mjs";
 
 async function jsonPayload(response, mutating, redact) {
   try { return await response.json(); }

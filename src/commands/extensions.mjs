@@ -2,7 +2,6 @@ import { internalHelp } from "./catalog/internal.mjs";
 import { commands, commandDefinition } from "./catalog.mjs";
 import { parseArguments } from "./arguments.mjs";
 import { requireScopedCommand } from "./scope.mjs";
-import { dispatch } from "./dispatch.mjs";
 import { skillRegistry } from "../skills/extensions.mjs";
 import { channel } from "../skills/channel.mjs";
 
@@ -14,7 +13,7 @@ export function extensionCommand(argv) {
   return { command: "scope-extension", extension, output: { jsonErrors: extension.length !== argv.length } };
 }
 
-export async function executeExtension(api, args, context) {
+export async function executeExtension(api, args, context, dispatch) {
   if (args.command === "help") return internalHelp.commands.find(item => item.name === args.topic);
   const [name, ...rest] = args.extension;
   const registry = await skillRegistry(api);

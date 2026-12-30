@@ -9,7 +9,7 @@ const claimMs = 45000;
 const backoff = attempts => Math.min(60000, 500 * 2 ** Math.min(7, attempts));
 const unknown = () => issue("WORK_UNKNOWN", "写入结果待核对", 502);
 
-function claim(db, user, api, { all, concurrency, force }) {
+function claim(db, user, api, { all, concurrency, force, seen }) {
   const now = Date.now();
   if (db.prepare("SELECT count(*) n FROM work_jobs WHERE deadline>?").get(now).n >= concurrency) return;
   // A dead owner in 'sending' can only be replaced by a query, even when it
@@ -18,12 +18,13 @@ function claim(db, user, api, { all, concurrency, force }) {
     WHERE owner=? AND (? OR (host=? AND incarnation=?))
     AND j.state IN ('queued','checking','sending','uncertain') AND deadline<=?
     AND (due<=? OR ? AND j.state='queued')
+    AND (j.seq || '/' || j.done) NOT IN (SELECT value FROM json_each(?))
     AND NOT EXISTS (SELECT 1 FROM work_jobs earlier WHERE earlier.space=j.space AND earlier.seq<j.seq AND ${active})
     AND NOT EXISTS (SELECT 1 FROM work_deps d JOIN work_jobs prev ON prev.id=d.needs WHERE d.id=j.id AND prev.state<>'confirmed')
     AND NOT EXISTS (SELECT 1 FROM work_spaces s2 JOIN work_jobs running USING(space)
       WHERE s2.name=s.name AND s2.host=s.host AND s2.incarnation=s.incarnation AND running.deadline>?)
     ORDER BY j.due,j.seq LIMIT 1`).get(user.owner, +all, api.scope?.name ?? "", api.scope?.incarnation ?? "",
-      now, now, +force, now);
+      now, now, +force, JSON.stringify([...seen]), now);
   if (!job) return;
   const query = ["sending","uncertain"].includes(job.state);
   const claim = randomUUID();
@@ -83,8 +84,11 @@ function confirm(db, task, saved) {
 function failure(error, sending, query) {
   if (error.terminal) return error.terminal;
   if (query) return "uncertain";
+  // EVENT_BUSY names the earlier operation that blocked this request.
+  // Its result must never be accepted as our own receipt.
+  if (error.code === "EVENT_BUSY" && error.status === 409) return "queued";
   if (sending && (error.eventId || error.uncertain)) return "uncertain";
-  if (error.code === "EVENT_BUSY" || [423,429].includes(error.status)) return "queued";
+  if (error.code === "LOCK_BUSY" || [423,429].includes(error.status)) return "queued";
   if (sending && (!error.status || error.status >= 500)) return "uncertain";
   if (error.status === 409 || error.status === 412) return "conflict";
   if (!sending && (network(error) || error.status >= 500)) return "queued";
@@ -164,12 +168,8 @@ export async function drain(api, user, { all = false, concurrency = 2, limit = 3
       checkLogin(api);
       const task = await transaction(user.home, db => {
         if (count >= limit) return;
-        const item = claim(db, user, api, { all, concurrency, force });
-        if (item && seen.has(item.job.id + "/" + item.part.pos)) {
-          db.prepare("UPDATE work_jobs SET state=?,claim=NULL,deadline=0 WHERE id=?").run(item.job.state, item.job.id);
-          return;
-        }
-        if (item) { count++; seen.add(item.job.id + "/" + item.part.pos); }
+        const item = claim(db, user, api, { all, concurrency, force, seen });
+        if (item) { count++; seen.add(item.job.seq + "/" + item.part.pos); }
         return item;
       });
       if (!task) return;

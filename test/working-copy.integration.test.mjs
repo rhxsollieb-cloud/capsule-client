@@ -91,6 +91,30 @@ integration("不同工程依赖、上传、删除及清缓存，离线切换和�
   assert.equal((await cli("entries",target.name)).items.some(e => e.path === "b.png"), false);
 });
 
+integration("忙碌回执属于占用者，单次同步跳过已尝试的项并继续其他工程", async ({ name, config, api, w, save, opened, clientHome }) => {
+  const other = "独立.txt";
+  const base = await api.json("/api/capsules", "POST", { name: other, kind: "text", body: "原稿" });
+  const first = await save(opened.revision, "本机修改");
+  const next = await w.submit({ name: other, revision: base.commit, changes: [{ text: "独立修改" }] });
+  await transaction(clientHome, db => db.prepare("UPDATE work_jobs SET due=? WHERE id=?").run(Date.now() + 30000, next.id));
+  let attempts = 0;
+  const busy = workingCopy(new ApiClient(config, async (url, init) => {
+    if (init.method !== "PUT" || !url.includes(encodeURIComponent(name))) return fetch(url, init);
+    attempts++;
+    return Response.json({ code: "EVENT_BUSY", eventId: base.eventId }, { status: 409 });
+  }));
+  assert.equal((await busy.flush({ concurrency: 1 })).processed, 2);
+  const pending = await w.status({ id: first.id });
+  assert.equal(pending.state, "queued");
+  assert.equal(pending.eventId, undefined);
+  assert.equal(attempts, 1);
+  assert.equal((await w.status({ id: next.id })).state, "confirmed");
+  await api.putText(name, undefined, "其他操作", opened.token);
+  await w.flush();
+  assert.equal((await w.status({ id: first.id })).state, "conflict");
+  assert.equal((await w.read({ name })).bytes.toString(), "本机修改");
+});
+
 integration("断网后未知结果只核对，已落地回执丢失和在途退出不会重放", async ({ name, config, w, save, opened, clientHome }) => {
   let writes = 0;
   const interrupted = workingCopy(new ApiClient(config, async (url, init) => {

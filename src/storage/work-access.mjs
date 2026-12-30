@@ -17,6 +17,13 @@ export function hasWorkStore(home) {
   } finally { db.close(); }
 }
 
+export function expireAccount(db, auth) {
+  db.prepare("DELETE FROM work_accounts WHERE auth=?").run(auth);
+  db.prepare("DELETE FROM work_hosts WHERE auth=?").run(auth);
+  db.prepare("DELETE FROM work_directories WHERE auth=?").run(auth);
+  db.prepare("UPDATE work_spaces SET checked=0, expires=0 WHERE auth=?").run(auth);
+}
+
 // A denial learned by a normal read or a session check must also reach
 // independent workers. Missing individual attachments do not revoke a Cap.
 export async function expireGrant(api, path, status) {
@@ -31,10 +38,7 @@ export async function expireGrant(api, path, status) {
     db.exec("BEGIN IMMEDIATE");
     try {
       if (status === 401) {
-        db.prepare("DELETE FROM work_accounts WHERE auth=?").run(auth);
-        db.prepare("DELETE FROM work_hosts WHERE auth=?").run(auth);
-        db.prepare("DELETE FROM work_directories WHERE auth=?").run(auth);
-        db.prepare("UPDATE work_spaces SET checked=0, expires=0 WHERE auth=?").run(auth);
+        expireAccount(db, auth);
       } else {
         const scope = host ? decodeURIComponent(host[1]) : api.scope?.name ?? "";
         if (host) db.prepare("DELETE FROM work_hosts WHERE auth=? AND host=?").run(auth, scope);
