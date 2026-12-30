@@ -4,6 +4,8 @@
 
 开发新的 JS Skill 时，使用 `const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK)`，再创建 `const capsule = createSkillClient()`。同一窗口沿用一个实例。用 `capsule.list("/")` 查目录、`capsule.readText(name)` 读文字、`capsule.open(name)` 读字节。详见[统一内容接口](#统一内容接口)，命令行可用 `capsule guide skill-sdk --limit 150 --raw`。
 
+编辑已有内容时用 `createSkillClient({ scope }).work` 读取、提交并跟踪工作版本。完整调用、合并键、附件顺序和旧版兼容见[共享工作副本](working-copy.md)。固定引用仍用已确认的 commit。
+
 ## 查看远程工作区
 
 先用 `capsule connection` 和 `capsule me` 核对服务端与账号。远程 Cap 保存团队的正式数据。客户端在本机运行 Skill、渲染界面并复用缓存。开发和测试请使用隔离的测试库。

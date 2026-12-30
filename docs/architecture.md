@@ -7,6 +7,8 @@
 
 胶囊内容、元数据和全库目录的权威读写通过[服务端契约](../../capsule-server/docs/api.md)。本机运行状态与记录由客户端管理。CLI和图形工作台使用同一客户端模块，参数呈现、协议、缓存、运行及本地数据库各有职责。
 
+src/work/service.mjs 为 CLI、SDK 和回环服务组装[共享工作副本](working-copy.md)。access 核对身份和范围，copy 与 changes 校验本机工作版本，store 管理顶层 client.sqlite 的短事务，worker 在事务外调用原有 v3 内容和事件接口。工作台管理后台任务生命周期，独立运行目录不参与工作副本分区。
+
 web/维护浏览器呈现和草稿，src/ui/提供本地静态资源与同源桥接。桥接复用ApiClient和现有同步/运行模块，服务端认证值保留在本地进程。浏览器预览与流媒体经统一HTTP内容接口取用，不等于Git同步，也不自动写入同步缓存。图形接口见[ui.md](ui.md)。
 
 src/connection/store.mjs维护当前用户私有的connection.sqlite，保存连接及有到期的登录会话令牌，不保存密码。src/operations/auth.mjs维护统一Authentication，src/commands/auth.mjs与src/ui/auth.mjs复用其连接、登录、退出、改密及状态；src/connection/local-auth.mjs先核对本机桥接的配置身份，发送POST后不因未知结果转为独立重放。人和Agent统一用用户名密码登录，前端与CLI默认共享同一配置的12小时会话和权限。显式CAPSULE_TOKEN优先级仅为旧脚本兼容保留，图形工作台忽略该长期令牌。配置位置和生命周期见[登录说明](login.md)。

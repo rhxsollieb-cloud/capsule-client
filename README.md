@@ -11,6 +11,8 @@ Windows 使用 Node.js 24 与 Git for Windows，在 PowerShell 中运行同一�
 
 原件和可重新生成的 Skill 派生结果共用默认 100 GB 缓存。用知识库菜单「原件缓存管理」或 `capsule cache` 查看分类用量、调节和迁移。工程、草稿、Git 同步仓库和运行资料独立保存。详见[缓存容量与位置](docs/content-cache.md#容量与位置)。
 
+用工作台顶部「本机同步」或 `capsule work` 与同机 Agent 协作，离线保存已授权的内容，再由客户端续传。接口、接入范围和回滚步骤见[共享工作副本](docs/working-copy.md)。
+
 v0.4.0 起，在线工作台会提示官方主分支更新。知识库菜单可手动检查，CLI 使用 `capsule client-updates`。保存工作并重启工作台后，符合条件的 Git 安装可自动更新。详见[更新通知和安装方式](docs/team-onboarding.md#客户端自动更新)。
 
 首次升级到 v0.3.0 时，旧版用户需先[手动更新一次](docs/team-onboarding.md#手动更新-github-cli-版)。以后官方 HTTPS 仓库的 main 分支在启动前自动检查，ZIP 安装请下载新版发行包。
