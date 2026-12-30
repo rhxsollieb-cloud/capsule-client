@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { writeFile, readFile, stat } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { ApiClient } from "../src/api/client.mjs";
+import { ContentCache, contentLimits } from "../src/cache/content-store.mjs";
+import { openSkill } from "../src/skills/sdk.mjs";
 import { configuredConnection } from "../src/operations/auth.mjs";
 import { createSkillClient } from "../src/skills/client.mjs";
 import { main } from "../src/cli.mjs";
@@ -51,6 +53,9 @@ integration("同机 UI、Agent、Skill 共用本地版本，重复请求与并�
   await assert.rejects(save(c.revision, "覆盖"), { code: "WORK_CHANGED" });
   await Promise.all(Array.from({ length: 4 }, () => cli("work","flush")));
   const saved = await w.wait({ id: d.id });
+  const cache = new ContentCache(api.config);
+  const candidate = await cache.read(cache.identity(name), contentLimits.fileBytes);
+  assert.equal(candidate.bytes.toString(), "删除副本");
   assert.equal((await cli("stat", name)).commit, saved.commit);
   assert.equal((await cli("read",name)).body, "删除副本");
   assert.equal((await w.wait({ id: a.id })).id, b.id);
@@ -140,9 +145,22 @@ integration("内部库独立且固定宿主，进程内 CLI 离线读取已授�
   const host = "工作室";
   await cli("create",host,"--kind","code");
   await cli("--scope",host,"create",name);
+  const transport = globalThis.fetch;
+  let offline = false;
+  t.mock.method(globalThis, "fetch", async (...args) => {
+    if (offline) throw Error("offline");
+    return transport(...args);
+  });
+  const session = await openSkill({ env: { ...env, CAPSULE_SKILL_NAME: host } });
+  t.after(() => session.close());
+  const directory = await session.work.directory();
+  assert.ok(Array.isArray(directory.items));
   const scoped = await cli("--scope",host,"work","read",name);
   assert.equal(scoped.text, "");
-  t.mock.method(globalThis, "fetch", async () => { throw Error("offline"); });
+  offline = true;
+  const page = await session.work.directory();
+  assert.equal(page.offline, true);
+  assert.deepEqual(page.items, directory.items);
   let output = "";
   assert.equal(await main(["--scope",host,"work","read",name],env,
     { stdout: { write: chunk => { output += chunk; } }, stderr: process.stderr }), 0);
@@ -158,7 +176,7 @@ integration("保存过程中进程退出，重启只查询真实事件和落地�
   await writeFile(child, `
     import { ApiClient } from "${new URL("../src/api/client.mjs", import.meta.url)}";
     import { configuredConnection } from "${new URL("../src/operations/auth.mjs", import.meta.url)}";
-    import { overview, workingCopy } from "${new URL("../src/work/service.mjs", import.meta.url)}";
+    import { workingCopy } from "${new URL("../src/work/service.mjs", import.meta.url)}";
     const api = new ApiClient(configuredConnection(), async (url, init) => {
       const response = await fetch(url, init);
       if (response.ok && init.method === "PUT") process.exit(47);

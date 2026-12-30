@@ -1,11 +1,14 @@
 import { mountPage } from "../operations/mounts.mjs";
-import { checkLogin, lifetime, network } from "./access.mjs";
+import { checkLogin, lifetime, network, workScope } from "./access.mjs";
 import { denied, key, transaction } from "./store.mjs";
 
 // Directory snapshots are navigation hints, never permission to open a Cap.
 // Only internal libraries have uniform inherited permissions for the page.
 export async function directory(api, user, { path = "/", limit = 30, offset = 0 }) {
   if (!api.scope) throw denied();
+  // openSkill and direct Node callers may have bound their scoped API
+  // before the working-copy store existed. Pin its host before caching pages.
+  await workScope(api.outer, api.scope.name, api.scope.incarnation);
   const pageKey = key(api.scope.name, api.scope.incarnation, path, limit, offset);
   const { home, auth } = user;
   const access = fn => transaction(home, db => {

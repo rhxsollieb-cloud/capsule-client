@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { scopedApi } from "../api/scope.mjs";
+import { seedUploads } from "../cache/content-seed.mjs";
 import { checkGrant, checkLogin, getHead, lifetime, network, revoke, root, versionEvent } from "./access.mjs";
 import { active, denied, invalid, issue, jobRow, spaceRow, transaction } from "./store.mjs";
 import { original } from "./copy.mjs";
@@ -97,6 +98,7 @@ async function processPart(api, user, task) {
     return operation(db);
   });
   let sending = false;
+  let receipt;
   try {
     checkLogin(api);
     if (row.host && !api.scope) api = await scopedApi(api, row.host, row.incarnation);
@@ -122,7 +124,11 @@ async function processPart(api, user, task) {
     const result = query ? await reconcile(api, row, part, head) : await write(api, row, part);
     if (result?.name !== row.name || !result.commit || !result.token || !result.eventId ||
         result.token === row.token || part.event && result.eventId !== part.event) throw unknown();
-    await owned(db => confirm(db, task, result));
+    const accepted = await owned(db => {
+      confirm(db, task, result);
+      return true;
+    });
+    if (accepted && part.bytes) receipt = result;
   } catch (error) {
     const state = failure(error, sending, query);
     if ([401,403].includes(error.status) || error.status === 404 && !part.event) await revoke(user, row.space, error);
@@ -133,6 +139,18 @@ async function processPart(api, user, task) {
         .run(state, api.redact(String(error.code || "HTTP_" + (error.status || "UNKNOWN"))).slice(0, 120),
           event, Date.now() + backoff(job.attempts), job.id);
     });
+  }
+  // Publish the same revalidatable candidate as an ordinary upload. This
+  // happens strictly after the receipt transaction and outside its retry path.
+  if (receipt) {
+    const file = { path: part.entry || undefined, bytes: Buffer.from(part.bytes) };
+    await seedUploads(api, row.name, receipt, [file]).catch(() => {
+      receipt.cacheWarnings = [{ code: "CACHE_SEED_FAILED" }];
+    });
+    if (receipt.cacheWarnings?.length)
+      await transaction(user.home, db => db.prepare(
+        "UPDATE work_jobs SET code='CACHE_SEED_FAILED' WHERE id=? AND state='confirmed'"
+      ).run(job.id));
   }
 }
 
