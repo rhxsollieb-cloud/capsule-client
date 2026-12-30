@@ -16,6 +16,7 @@ import { LibraryManagement } from "./library-management.mjs";
 import { renameProjection } from "./rename-dialog.mjs";
 import { Administration } from "./admin.mjs";
 import { canCreate, currentIdentity, setIdentity } from "./permissions.mjs";
+import { syncPanel } from "./work-sync.mjs";
 import { startPolling } from "./polling.mjs";
 import { Connection } from "./connection.mjs";
 import { identityChangeProof } from "./identity-transition.mjs";
@@ -174,7 +175,13 @@ function applyIdentity(identity) {
   if (changed) tree.render();
 }
 const administration = new Administration({ onError, onIdentity: applyIdentity, getCap: () => workspace.cap });
+const workSync = syncPanel({ enabled: () => authenticated, onError, selection() {
+  const current = workspace.editor.current;
+  if (current && current.cap.name === workspace.cap?.name && current.saveAction === "save")
+    return { name: current.cap.name, entry: current.entry };
+} });
 function hasDrafts() {
+  if (workSync.dirty()) return true;
   return [...workspace.editor.drafts.values(), ...inspector.drafts.values(), ...workspace.databaseDrafts.values()].some((draft) => draft.dirty || draft.saving)
     || workspace.hasDirty() || workspace.office?.state.saving || administration.busy;
 }
@@ -209,6 +216,7 @@ window.addEventListener("beforeunload", (event) => {
 
 async function connectNow() {
   updates.stop();
+  workSync.reset();
   authenticated = false;
   try {
     shell.setConnection(false, "连接中");
@@ -240,6 +248,7 @@ async function connectNow() {
     lastOfficeUrl = session.officeEditorUrl;
     applyIdentity(identity);
     authenticated = true;
+    workSync.wake();
     const health = await action("health");
     shell.setConnection(health.status === "ok", health.status === "ok" ? "已连接" : "连接异常", session.serverUrl);
     await tree.refresh();

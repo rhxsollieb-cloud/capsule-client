@@ -1,3 +1,4 @@
+import { skillWork } from "./work.mjs";
 import { boundedBytes } from "../cache/content.mjs";
 import { contentLimits } from "../cache/content-store.mjs";
 import { getOrCreateDerived } from "./derived.mjs";
@@ -40,6 +41,7 @@ export function createSkillClient({ scope, incarnation } = {}) {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   }
   return Object.freeze({
+    work: skillWork({ scope, incarnation }),
     list, search, open, readText, withImmutable, invalidate: session.invalidate,
     stat: (name, options) => session.stat(name, checkScope(options)),
     previewUrl: (name, options) => routes.previewUrl(name, checkScope(options)), servePreview: routes.servePreview,

@@ -168,9 +168,9 @@ test("内部命令目录与通用命令共用声明，保留扩展、挂载与�
   const internal = await readHelp("--remote", "--scope", name);
   assert.deepEqual(await readHelp("--local", "--scope", name), internal);
   const inherited = internal.filter(command => outer.includes(command));
-  assert.equal(inherited.length, 53);
+  assert.equal(inherited.length, 54);
   assert.deepEqual(internal.filter(command => !outer.includes(command)), ["channel", "extensions"]);
-  for (const command of ["copy", "import", "create", "sync", "run", "mount", "unmount", "move", "organize", "table-write", "office-write"])
+  for (const command of ["copy", "import", "create", "sync", "work", "run", "mount", "unmount", "move", "organize", "table-write", "office-write"])
     assert.ok(inherited.includes(command), command);
   for (const command of ["dev", "self-update", "users", "skill-start", "login", "backup-create", "office-open"])
     assert.ok(!internal.includes(command), command);

@@ -1,4 +1,5 @@
 // Skill SDK. Only the transfer functions cross the storage boundary.
+import { workingCopy, operations } from "../work/service.mjs";
 import { createScopedClient } from "../api/scope.mjs";
 import { configuredConnection } from "../operations/auth.mjs";
 import { renewProjectLogin } from "../connection/project-login.mjs";
@@ -33,6 +34,10 @@ export async function openSkill({ env = process.env, hooks = [] } = {}) {
   function check() { if (closed) throw new Error("Skill 开发会话已关闭"); }
   return Object.freeze({
     name, mode,
+    work: Object.freeze(Object.fromEntries(operations.map(op => [op, input => {
+      check();
+      return workingCopy(api)[op](input);
+    }]))),
     async close() { if (!closed) { closed = true; await development?.close(); } },
     registry() { check(); return skillRegistry(api); },
     async execute(argv) {

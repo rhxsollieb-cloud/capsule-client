@@ -17,6 +17,7 @@
             <input id="library-filter" class="library-filter" type="search" placeholder="过滤知识库" autocomplete="off" title="过滤名称或简介 · ⌘K / Ctrl+K" aria-label="过滤知识库名称或简介" aria-controls="tree">
             <button id="new-cap" class="icon-button" type="button" title="新建 cap" aria-label="新建 cap" data-icon="plus"></button>
           </div>
+          <button id="work-sync" type="button" aria-live="polite" title="工作副本与同步详情">本机同步</button>
           <button id="connection" class="connection-alert hidden" type="button" title="重试连接" aria-live="polite"></button>
           <button id="client-update" class="client-update hidden" type="button" aria-live="polite"></button>
           <div id="tree" class="tree-scroll" aria-label="知识节点"></div>
@@ -31,6 +32,7 @@
       </div>
     </div>
     <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+    <dialog id="work-dialog" aria-label="本机同步"></dialog>
     <dialog id="dialog"></dialog>
   </body>
 </html>

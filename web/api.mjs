@@ -2,7 +2,7 @@ import { checkedReadPage } from "./read-record.mjs";
 
 let csrfToken;
 const inflight = new Map();
-const sharedReads = new Set(["health", "me", "stat", "entries", "read", "details", "list", "ls", "where", "overview",
+const sharedReads = new Set(["work-overview", "health", "me", "stat", "entries", "read", "details", "list", "ls", "where", "overview",
   "search", "history", "events", "event", "position", "activity", "office-status", "office-session", "skill-status", "table", "query"]);
 
 async function payload(response) {

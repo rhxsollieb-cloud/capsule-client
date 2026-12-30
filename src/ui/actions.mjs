@@ -1,3 +1,6 @@
+import { overview as syncOverview } from "../work/service.mjs";
+import { workScope } from "../work/access.mjs";
+import { workRequest } from "../work/transport.mjs";
 import { cacheFields, manageCache } from "../cache/management.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { runCapsule } from "../runtime/run.mjs";
@@ -21,6 +24,8 @@ import { skillActionFields } from "./skill-delegation.mjs";
 const protectedActions = new Set(["save-details", "office-open", "office-save", "office-write", "table-write", "save", "edit", "update", "write", "delete", "revert", "convert-skill"]);
 
 const allowed = {
+  work: ["operation","input","scope","incarnation"],
+  "work-overview": ["limit","offset"],
   cache: cacheFields,
   "run-space": ["apply"],
   health: [],
@@ -110,6 +115,14 @@ export async function performAction(api, input, { skills, lease, signal, preview
   if (fields.includes("mountsToken") && (typeof value.mountsToken !== "string" || !value.mountsToken))
     throw uiError("请先读取清除预览取得挂载版本");
   const { action } = input;
+  if (action === "work-overview") return syncOverview(api, value);
+  if (action === "work") {
+    if (value.scope !== undefined) {
+      if (api.scope || !value.incarnation) throw uiError("请固定内部库身份");
+      api = await workScope(api, value.scope, value.incarnation);
+    }
+    return workRequest(api, value.operation, value.input);
+  }
   if (action === "html-open") return previews.open(api, parentOrigin, value, signal);
   if (action === "html-close") return previews.release(value.id);
   if (action === "html-renew") return previews.renew(value.id);

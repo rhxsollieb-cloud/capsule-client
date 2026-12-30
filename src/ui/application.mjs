@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { fileURLToPath } from "node:url";
+import { background } from "../work/service.mjs";
 import { ApiClient } from "../api/client.mjs";
 import { assertLoopback, checkRequest, checkSession } from "./security.mjs";
 import { errorResult, json, requestJson, uiError } from "./errors.mjs";
@@ -38,6 +39,10 @@ export function createUiApplication({
     throw uiError("上传上限无效");
   let csrfToken = randomBytes(32).toString("hex");
   let contentPolicy = officeContentPolicy(config);
+  const startSync = () => background(api, error => {
+    if (error.code !== "WORK_ACCESS") console.error("本机同步暂停", error.code || error.status || "WORK_ERROR");
+  });
+  let stopSync;
   let changingIdentity = false;
   let activeRequests = 0;
   let subscriptions = new AbortController();
@@ -46,6 +51,8 @@ export function createUiApplication({
     const deadline = Date.now() + 2000;
     while (activeRequests && Date.now() < deadline) await delay(20);
     if (activeRequests) throw uiError("当前还有正在处理的操作，请等待完成后再切换身份", 409);
+    await stopSync?.();
+    stopSync = null;
     await skills.close();
   };
   const changed = () => {
@@ -84,7 +91,7 @@ export function createUiApplication({
           else if (skills.closed) skills = new SkillManager(api);
           throw error;
         }
-        finally { changingIdentity = false; }
+        finally { changingIdentity = false; stopSync ??= startSync(); }
       }
       if (["/ui/content", "/ui/archive", "/ui/office/recovery", "/ui/admin/backup-content"].includes(url.pathname)) {
         checkSession({ headers: { "x-capsule-session": request.headers["x-capsule-session"] || url.searchParams.get("session") } }, csrfToken);
@@ -177,11 +184,12 @@ export function createUiApplication({
     async start() {
       server.listen(port, host);
       await once(server, "listening");
+      stopSync = startSync();
       return this;
     },
     async close() {
       subscriptions.abort();
-      try { await Promise.all([previews.close(), skills.close?.()]); }
+      try { await Promise.all([stopSync?.(), previews.close(), skills.close?.()]); }
       finally {
         if (server.listening)
           await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

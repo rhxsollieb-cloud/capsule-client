@@ -1,0 +1,11 @@
+#work-sync { flex: none; text-align: left; padding: 5px 11px; font-size: 12px; border: 0; border-bottom: 1px solid var(--border); background: var(--control); }
+#work-sync:hover { background: var(--hover); }
+#work-sync.work-warning { color: var(--error); background: var(--error-surface); }
+#work-dialog { width: min(640px, 95vw); max-height: 86vh; padding: 16px; overflow: auto; color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+#work-dialog h2 { margin: 0 0 12px; font-size: 15px; overflow-wrap: anywhere; }
+#work-dialog section { display: grid; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border); }
+#work-dialog .button-group { justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+#work-dialog p { margin: 4px 0; }
+#work-dialog pre, #work-dialog textarea { width: 100%; font: 13px/1.6 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 38vh; overflow: auto; }
+#work-dialog textarea { min-height: 24vh; }
+#work-dialog code, #work-dialog button { white-space: normal; overflow-wrap: anywhere; }

@@ -31,7 +31,10 @@ import { putBatchCommand } from "./put-batch.mjs";
 import { refreshAfterWrite } from "./write-cache.mjs";
 import { createAndMount } from "../operations/create.mjs";
 
+import { workCommand } from "./work.mjs";
+
 const handlers = {
+  work: workCommand,
   runSpace: async (_api, { values }, { env } = {}) => {
     const { runSpace } = await import("../runtime/work-space.mjs");
     const { configuration } = await import("../config.mjs");

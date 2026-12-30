@@ -3,6 +3,7 @@ import manifest from "../package.json" with { type: "json" };
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { ApiClient } from "./api/client.mjs";
+import { workScope } from "./work/access.mjs";
 import { createScopedClient } from "./api/scope.mjs";
 import { splitScope, requireScopedCommand } from "./commands/scope.mjs";
 import { extensionCommand } from "./commands/extensions.mjs";
@@ -55,7 +56,8 @@ export async function main(argv = process.argv.slice(2), env = process.env, io =
         config = configuredConnection(env);
         if (scope || !["paths", "doctor", "health"].includes(args.command)) config = await renewProjectLogin(config, env);
       }
-      api = scope ? await createScopedClient(config, scope, fetch, env.CAPSULE_SCOPE_INCARNATION) : new ApiClient(config);
+      if (scope && args.command === "work") api = await workScope(new ApiClient(config), scope, env.CAPSULE_SCOPE_INCARNATION, !!args.values.fresh);
+      else api = scope ? await createScopedClient(config, scope, fetch, env.CAPSULE_SCOPE_INCARNATION) : new ApiClient(config);
       if (env.CAPSULE_SCOPE_INCARNATION !== undefined && api.scope?.incarnation !== env.CAPSULE_SCOPE_INCARNATION)
         throw Object.assign(new Error("运行中的 Skill 作用域已改变，已停止操作"), { code: "SCOPE_CHANGED" });
     }

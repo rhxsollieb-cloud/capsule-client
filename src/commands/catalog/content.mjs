@@ -4,6 +4,11 @@ export const group = {
   id: "content", title: "正文与原件",
   commands: [
   {
+    name: "work", arity: [1,3], handler: "work",
+    options: { file: text, project: text, id: text, fresh: flag, history: flag, limit: integer(1, 100), offset: integer(0,1000000), concurrency: integer(1,4) },
+    help: "work read|stat 名称 [条目] [--fresh] | submit 名称 --file 请求.json或- | status [名称] [--id 编号] [--history] | flush [--concurrency 2] | wait|inspect|recover 编号 [条目] | resolve 编号 --file 请求.json或-\n共享工作副本。可指定 --project 工程。submit 提交 revision 和 changes 数组，本地落盘即返回。wait 等服务端确认，结果未明请用原编号查询。详见 docs/working-copy.md。",
+  },
+  {
     name: "entries", arity: [1,1], handler: "capsule",
     options: { "directory": text, "limit": integer(1, 100), "offset": integer(0, 1000000) },
     help: "entries 名称 [--directory 相对目录] [--limit 数量] [--offset 偏移]\n仅列胶囊内部文件，Markdown 包含 README.md 和可选的 assets/ 附件。查看虚拟下级用 ls /父路径，路径未知先用 where 名称。默认平铺，--directory= 列根层，--directory assets 列该目录直属文件及子目录。续页核对 commit。",
