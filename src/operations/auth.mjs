@@ -6,8 +6,18 @@ import { ConnectionStore } from "../connection/store.mjs";
 const invalid = (message) => Object.assign(new Error(message), { status: 400, code: "BAD_REQUEST" });
 const publicProfile = (config) => ({ serverUrl: config.serverUrl, officeEditorUrl: config.officeEditorUrl, ...(config.clientUrl ? { clientUrl: config.clientUrl } : {}) });
 
+function bindSession(config, store) {
+  config.connectionKey = store.key;
+  if (config.identitySource === "session")
+    Object.defineProperty(config, "sessionCurrent", { value: () => {
+      const profile = store.read();
+      return profile?.serverUrl === config.serverUrl && profile.session?.token === config.token;
+    } });
+  return config;
+}
+
 export function configuredConnection(env = process.env, { human = false, store = new ConnectionStore(env) } = {}) {
-  return { ...configuration(env, { profile: store.read(), human }), connectionKey: store.key };
+  return bindSession(configuration(env, { profile: store.read(), human }), store);
 }
 
 export class Authentication {
@@ -41,7 +51,7 @@ export class Authentication {
     const base = { ...config };
     delete base.sessionExpiresAt;
     this.config = { ...base, token: session?.token || "", identitySource: session ? "session" : "none", ...(session?.expiresAt ? { sessionExpiresAt: session.expiresAt } : {}) };
-    return this.config;
+    return bindSession(this.config, this.store);
   }
   async connect(input, { beforeChange = async () => {} } = {}) {
     const config = this.candidate(input);
