@@ -5,8 +5,21 @@ import { virtualPath } from "./mounts.mjs";
 export const overview = (api) => api.json("/api/overview");
 export const whereCapsule = async (api, name, page = {}, options) =>
   (await readDirectoryPage(api, api.path(capsuleName(name), "positions", page), options)).page;
-export const searchCapsules = (api, input = {}, options) =>
-  api.json(api.query("/api/search", { ...input, path: virtualPath(input.path || "/") }), "GET", undefined, {}, options);
+export async function searchCapsules(api, input = {}, options) {
+  const page = await api.json(api.query("/api/search", { ...input, path: virtualPath(input.path || "/") }), "GET", undefined, {}, options);
+  // The server's one-based column locates the excerpt, not the needle.
+  if (input.text && Array.isArray(page?.items)) {
+    for (const item of page.items) {
+      if (!Array.isArray(item?.matches)) continue;
+      for (const match of item.matches) {
+        if (!Number.isSafeInteger(match?.column) || match.column < 1 || typeof match.text !== "string") continue;
+        const offset = match.text.indexOf(input.text);
+        if (offset >= 0) match.matchColumn = match.column + offset;
+      }
+    }
+  }
+  return page;
+}
 
 const scanPages = 20;
 const scanFileChars = 2 * 1024 * 1024;

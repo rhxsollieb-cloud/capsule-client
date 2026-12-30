@@ -1,8 +1,14 @@
 // Names are globally unique. Never use a display name, mount path or URL as a fallback key.
 const uuid = "[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}";
+export const taskBoard = "品牌图文任务分配表";
+const label = "[\\p{L}\\p{N}_-]{1,40}";
+const index = "[1-9][0-9]{0,8}";
+const editorKey = new RegExp(`^${uuid}(?:~${uuid})?(?:@[a-f0-9]{16})?$`, "u");
 const formats = new Map([
-  ["Print Seed", new RegExp(`^${uuid}(?:~${uuid})?(?:@[a-f0-9]{16})?$`, "u")],
-  ["品牌图文采集与对比", /^(?:shop-[a-f0-9]{16}|KB\d{2,16}(?:-(?:[MDG]\d{2,16}|L))?@[a-f0-9]{24})$/u],
+  [taskBoard, new RegExp(`^${label}/R${index}C${index}-${label}@(?:main|${uuid})\\.${index}\\.${index}$`, "u")],
+  ["Print Seed", editorKey],
+  ["品牌图文创作台", editorKey],
+  ["品牌图文采集与对比", /^(?:(?:shop|link)-[a-f0-9]{16}|KB\d{2,16}(?:-(?:[MSDG]\d{2,16}|L))?@[a-f0-9]{24})$/u],
 ]);
 
 export function parseSkillLocation(text) {

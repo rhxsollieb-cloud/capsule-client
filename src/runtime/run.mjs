@@ -46,7 +46,7 @@ async function recordResult(api, result, logCap) {
   return result;
 }
 
-export async function runCapsule(api, name, args = [], { logCap, journalCap, childScope } = {}) {
+export async function runCapsule(api, name, args = [], { logCap, journalCap, childScope, isolated = false } = {}) {
   if (childScope && (api.scope || childScope.name !== name))
     throw new Error("扩展命令必须来自当前作用域的宿主 Skill");
   const synced = await synchronize(api, name, { kind: "code" });
@@ -57,8 +57,8 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap, chi
       childScope.commit !== synced.commit || runtime.scope.commit !== synced.commit))
     throw Object.assign(new Error("扩展声明或宿主版本已变化，请重新读取"), { status: 409, code: "SCOPE_CHANGED" });
   const registration = await readRegistration(api.config, synced.name);
-  if (activeInterfaceStates.has(registration?.lastSession?.state) && registration.commit !== synced.commit)
-    throw Object.assign(new Error("此skill的旧UI仍在运行或状态未确认，CLI与UI必须使用同一提交；请先使用skill-stop停止，再用skill-register注册最新版本后运行"), { status: 409, code: "SKILL_UPDATE_PENDING" });
+  if (!isolated && activeInterfaceStates.has(registration?.lastSession?.state) && registration.commit !== synced.commit)
+    throw Object.assign(new Error("旧版协作页面仍在运行或状态未确认，本次未启动脚本。无需页面本机状态时可用 run 名称 --isolated -- 参数 独立运行新版，保留原页面。若要共享状态，请先保存修改，在原工作台选择「更新并重载」或执行 skill-reload。会话待核对时请先核实进程，再用 skill-stop 重置登记、skill-register 注册新版"), { status: 409, code: "SKILL_UPDATE_PENDING" });
   const id = randomUUID();
   const directory = join(runtime.config.home, "runs", id);
   await mkdir(directory, { recursive: true });
@@ -66,6 +66,7 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap, chi
     id,
     name: synced.name,
     commit: synced.commit,
+    ...(isolated && { isolated: true }),
     directory,
     createdAt: new Date().toISOString(),
   };
@@ -75,9 +76,10 @@ export async function runCapsule(api, name, args = [], { logCap, journalCap, chi
     const trackInputs = process.env.CAPSULE_KEEP_RUN_WORK !== "1";
     const prepared = await prepareRun(api.config, synced, directory, { trackInputs });
     const paths = skillPaths(api.config, synced.name);
-    await mkdir(paths.state, { recursive: true });
+    const state = isolated ? join(paths.directory, "cli-state", synced.commit) : paths.state;
+    await mkdir(state, { recursive: true });
     const environment = skillEnvironment({
-      CAPSULE_SKILL_STATE: paths.state,
+      CAPSULE_SKILL_STATE: state,
       CAPSULE_SKILL_NAME: synced.name,
       CAPSULE_SKILL_COMMIT: synced.commit,
       CAPSULE_SKILL_CODE_SCOPE: api.scope?.name || "",

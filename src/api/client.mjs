@@ -3,6 +3,8 @@ import { link, lstat, mkdtemp, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { fingerprint } from "../cache/content-hot.mjs";
+import { seedUploads } from "../cache/content-seed.mjs";
 import { authorizeRequest, requestTarget } from "./request-policy.mjs";
 import { checkScopeResponse, routeScope } from "./scope.mjs";
 
@@ -98,7 +100,7 @@ export class ApiClient {
     return jsonPayload(response, !["GET", "HEAD"].includes(method), (value) => this.redact(value));
   }
   async upload(name, entry, file, token) {
-    const info = await stat(file);
+    const info = await stat(file, { bigint: true });
     if (!info.isFile()) throw new Error("上传来源必须是普通文件");
     const source = createReadStream(file);
     try {
@@ -113,7 +115,9 @@ export class ApiClient {
         duplex: "half",
         signal: AbortSignal.timeout(30 * 60 * 1000),
       });
-      return await jsonPayload(response, true, (value) => this.redact(value));
+      const saved = await jsonPayload(response, true, (value) => this.redact(value));
+      await seedUploads(this, name, saved, [{ path: entry, file, signature: fingerprint(info) }]);
+      return saved;
     } finally {
       source.destroy();
     }

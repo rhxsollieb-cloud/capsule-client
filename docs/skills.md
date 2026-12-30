@@ -43,7 +43,7 @@ const bytes = await sdk.readSkillAsset(root, "assets/sample.wav");
 | 协作入口 | scripts/ui.mjs 可选。选中 Skill 节点会在本机启动或复用页面，右侧内容区直接显示 |
 | 版本 | 更新原cap产生新commit；客户端同步并核验精确提交，运行记录包含实际commit |
 | 状态 | 代码版本与本机持久状态分开，CLI/UI通过CAPSULE_SKILL_STATE共享后者 |
-| 升级 | 活跃或待核对UI与CLI不能混用不同提交；先停止，再注册新版本 |
+| 升级 | 工作台点「更新并重载」，或保存修改后执行 `skill-reload 名称`。待核对的会话须先确认旧进程已关闭 |
 
 cap名称不要求等于frontmatter的name，客户端物理工作区目录也不以该name命名。传统规范要求技能目录名与name一致；若将内容交给其他Skill宿主，应另按该name组织目录并核对其要求。当前没有自动导出/安装到其他Agent的命令，也不把普通Skill目录原样导入就宣称可运行。
 
@@ -66,12 +66,13 @@ node src/cli.mjs run 工具名称 -- 参数
 node src/cli.mjs skill-register 工具名称
 node src/cli.mjs skill-status 工具名称
 node src/cli.mjs skill-start 工具名称
+node src/cli.mjs skill-reload 工具名称
 node src/cli.mjs skill-stop 工具名称
 ```
 
 ## 本机委派接口
 
-CLI 先通过 `GET /ui/session` 核对服务端地址和本机连接标识，再向 `POST /ui/action` 发送调用方 Bearer 凭据、`X-Capsule-Server`、`X-Capsule-Connection` 和本机会话头。委派仅支持 `skill-register`、`skill-status`、`skill-start`、`skill-stop`。这四个操作均以调用方身份核对目标 cap。其他本机 API 收到委派标记时返回 403。普通内容与管理自动化使用统一服务端 API。
+CLI 先通过 `GET /ui/session` 核对服务端地址和本机连接标识，再向 `POST /ui/action` 发送调用方 Bearer 凭据、`X-Capsule-Server`、`X-Capsule-Connection` 和本机会话头。委派仅支持 `skill-register`、`skill-status`、`skill-start`、`skill-reload`、`skill-stop`。这些操作均以调用方身份核对目标 cap。其他本机 API 收到委派标记时返回 403。普通内容与管理自动化使用统一服务端 API。
 
 维护入口在 `src/ui/skill-delegation.mjs`。该模块声明委派操作及允许字段，工作台参数校验与委派鉴权共用这份声明。增加 Skill 操作时，在对应的本机管理服务实现行为，并覆盖调用方身份与 cap 可见性的测试。
 
@@ -84,6 +85,8 @@ CLI 默认连接 `http://127.0.0.1:5183`。设置 `CAPSULE_UI_PORT` 时跟随对
 查询分三层：`guide skills`离线解释宿主约定，`details 名称`从服务端按行读取该Skill的SKILL.md，`skill-status 名称`经本机客户端查询登记提交、CLI路径与UI状态，并请求服务端当前概要判断升级。latestHasUI 标记服务端当前提交的入口，hasUI 对已注册 Skill 表示登记版本，对未注册 Skill 表示已发现的服务端版本。远端失败时status保留本机结果及serverError，已登记Skill的updateAvailable为null，不能据此确认最新。`help run --json`查询宿主命令参数；`run 名称 -- --help`会实际执行该Skill的CLI。
 
 脚本可用 `capsule run 名称 --raw -- 参数` 直接接收 Skill 的 stdout 与 stderr。需保存完整运行回执时，在执行前指定 `--out 新文件.json`。
+
+有旧版协作页且需保留草稿时，可用 `capsule run 名称 --isolated --raw -- 参数`。每次仍同步、校验服务端当前提交并记录执行结果。此选项把 `CAPSULE_SKILL_STATE` 定位到该 Skill 的 `cli-state/<提交号>`，同一提交的独立 CLI 复用该目录，不读取、复制或迁移页面状态，不更新 UI 登记。默认运行仍拒绝跨版本共用状态。此模式只隔离本机 Skill 状态，沿用同一身份、权限、原件缓存和共享库，远端写入照常生效。依赖旧页面的登录、选区或未提交输入时先保存并核对，不能用此选项替代。
 
 run每次从精确提交创建独立运行work，不复用注册UI工作区中安装的依赖。依赖与本机工具按SKILL.md准备，客户端不自动安装。status对已登记Skill返回cli.command、entry、cwd、state；直接调用该路径时，需要使用对应cwd、显式设置CAPSULE_SKILL_STATE并自行核对环境与代码。这种调用绕过客户端的远端版本检查、工作区校验、环境过滤和运行日志链；需要这些检查时使用run。
 
@@ -112,7 +115,7 @@ run与UI启动器通过同一环境构造继承宿主环境，再移除CAPSULE_T
 
 客户端向 CLI 和协作页面提供 `CAPSULE_CLIENT_CLI`，值为当前安装的 Node CLI 绝对路径。需要读取独立知识文档时，可用 `process.execPath` 和独立参数启动该入口，通过当前用户的连接和读取权限获取指定胶囊的版本。
 
-同一服务端/cap的注册、启动和停止使用跨进程生命周期短锁，不同本机端口共享home也不能并发双启或覆盖lastSession；已运行页面不持续占锁。CAPSULE_SKILL_STATE为Skill自行管理的业务状态，多次CLI与协作页面并行读写须使用SQLite事务或细粒度原子协议，客户端不替任意Skill锁住整个state，详见[并发说明](../../capsule-server/docs/concurrency.md)。
+同一服务端/cap的注册、启动、重载和停止使用跨进程生命周期短锁，不同本机端口共享home也不能并发双启或覆盖lastSession；已运行页面不持续占锁。CAPSULE_SKILL_STATE为Skill自行管理的业务状态，多次CLI与协作页面并行读写须使用SQLite事务或细粒度原子协议，客户端不替任意Skill锁住整个state，详见[并发说明](../../capsule-server/docs/concurrency.md)。
 
 选中 Skill 后，右侧内容区自动嵌入本机协作页。没有前端时直接渲染 SKILL.md。手动关闭后，当前视图的后台刷新会保持关闭；再次选中该节点可重新启动。切换节点只卸载页面。正常关闭客户端会关闭自己启动的UI进程树：POSIX 使用进程组的 SIGTERM/SIGKILL，Windows 使用系统 taskkill.exe /T /F。Windows 不提供等价的 SIGTERM 清理回调，Skill 应在每次确认保存时持久提交，不把业务保存仅放在退出处理器中。Skill页面拥有独立来源与自身前端策略，主工作台只额外允许回环HTTP frame，Office脚本来源与工作台自身脚本限制不变。
 
@@ -138,18 +141,35 @@ capsule --scope "Print Seed" stat "Print Seed 共享工作区"
 
 打开 Skill 时，文件源码通过标题菜单的文件概览或 `SKILL.md` 进入。Skill 可以在协作页面中声明内部胶囊栏。声明后，Skill 标题、注册和胶囊控件共用一行，右侧协作页从同一高度开始。可拖动栏位右侧的分隔线调整宽度，或在聚焦分隔线后按左右方向键。内部栏沿用知识树的单行列表、筛选、展开、分页和底部刷新。节点菜单提供属性和路径，Skill 可声明额外操作。使用 SDK 或 --scope 创建和编辑时，内容写入所选环境下该 Skill 独立的内部库。旧 Skill 的页面可以继续使用自己的存储适配器，原有数据需显式迁移。
 
-Print Seed 和品牌图文采集与对比的内部节点支持跨层定位。点「复制路径」，或在图库点图复制原件路径。将结果粘贴到外层知识库筛选框，按回车进入对应页面。同一 Skill 的侧栏也可直接粘贴并回车。普通节点沿用原有路径。路径使用全局唯一名称和内部标识，省略父目录、商品信息、外链、凭据及本机位置。它仍可识别资源，请仅分享给需要的协作者。读取时沿用当前账户权限。
+Print Seed、品牌图文创作台和品牌图文采集与对比支持跨层定位。点「复制路径」，或在图库点图复制原件路径。将结果粘贴到外层知识库筛选框，按回车进入对应页面。也可粘贴到对应创作工具的侧栏或图库搜索框并回车。普通节点沿用原有路径。路径使用全局唯一名称和内部标识，省略父目录、商品信息、外链、凭据及本机位置。它仍可识别资源，请仅分享给需要的协作者。读取时沿用当前账户权限。
 
 ```sh
 capsule locate '复制的完整路径'
 capsule locate '复制的完整路径' --original ./新文件
 ```
 
+品牌图文采集与对比直接展示图库，店铺和商品不再重复显示在内部胶囊栏。用「全部店铺」筛选后可复制店铺路径，在商品详情可复制链接路径。未收录图集的链接也能打开，复制的内部路径使用 `link-` 加 16 位十六进制标识。补入图集后原链接标识仍可定位，图片继续按编号和图集版本定位。旧客户端需要更新才能在外层识别新链接标识和使用仅定位模式。
+
+在图库顶栏点「打开采集浏览器」可打开或切回独立的采集专用 Chrome 工作台。首次在专用窗口点「如何收集」配置登录和扩展。打开窗口不会启动采集。
+
+「品牌图文创作台」与「Print Seed」使用相同的内部标识格式，工作区按 Skill 名称独立定位。请保留复制路径中的完整名称。创作台的三维图层用 `--original` 取得已保存的 PNG，继续编辑时用 `node src/cli.mjs run 品牌图文创作台 --raw -- scene3d read 工程ID 图层ID` 读取场景参数与版本。
+
+品牌图文采集与对比的搜索图使用 S 编号（如 KB03-S01），与主图 M、详情 D/G、长图 L 共用图集版本。旧客户端需升级后才能在外层定位 S 编号。
+
 命令会运行相应 Skill 的定位入口。默认回执仅含工具、标识、类型和是否有原件。加 `--original` 将经过校验的原件另存为新文件，回执增加字节数和 SHA-256。图片使用原始字节，HTML 使用模板源码。目录、工程、店铺、商品没有单一原件。图集版本或所附图片摘要不一致时停止，请重新核对。普通可编辑资源按当前版本打开。
 
-两个 Skill 的节点通过 `locationKey` 提供受限标识，声明 `locate` 后接收 `{key}`，打开资源并返回 `{item}`。客户端仅接受这两个入口的 `名称::/标识`，显式回车才定位。CLI 使用同一格式，提供者收到 `locate 标识 [--out 新文件]`。
+提供内部侧栏的 Skill 可通过节点的 `locationKey` 提供受限标识，声明 `locate` 后接收 `{key}`，打开资源并返回 `{item}`。客户端只接受已登记的 `名称::/标识`，显式回车才定位。CLI 使用同一格式，提供者收到 `locate 标识 [--out 新文件]`。
 
-iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`。选择启用的 Skill 在核对来源和窗口后返回 `{type:"capsule:internal:declare",version:1,methods:[...]}`。声明随页面关闭或重载失效。双方使用 `{type:"capsule:internal:request",id,method,params}` 与 `{type:"capsule:internal:response",id,result}` 交换数据，失败用 `error` 字符串替代 `result`。`capsule:internal:refresh` 通知目录变化。
+品牌图文任务分配表支持定位到共享表中的单元格。悬停或用键盘聚焦，点右上角的复制按钮。把整条路径粘贴到外层知识库筛选框，按回车切到目标表、清除筛选并高亮目标格。路径包含简化表名、复制时的行列序号和列名、表标识与行列标识，不含单元格内容。行列从 1 开始计数。显示名称和序号只用于阅读，定位以当前内部库中的标识为准。目标移除时会提示重新复制。旧客户端需更新并刷新工作台。
+
+```sh
+capsule locate '品牌图文任务分配表::/任务分配表/R10C5-成品图片@main.10.5'
+capsule run 品牌图文任务分配表 --raw --max-chars 200000 -- cell '品牌图文任务分配表::/任务分配表/R10C5-成品图片@main.10.5'
+```
+
+单元格的 `locate` 回执给出当前表名、行列序号及列名。使用 `cell` 获取已授权的本格文字和图片路径。图片可能有多张，不支持对格子直接使用 `--original`。
+
+iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1,supportsLocateOnly:true}`。当支持仅定位模式时，图库和表格可只声明 `locate`，不提供 `ls` 或 `list`，工作台不会为此新增侧栏。此模式的请求为 `{key}`，成功返回相同的 `{key}`。选择启用的 Skill 在核对来源和窗口后返回 `{type:"capsule:internal:declare",version:1,methods:[...]}`。声明随页面关闭或重载失效。双方使用 `{type:"capsule:internal:request",id,method,params}` 与 `{type:"capsule:internal:response",id,result}` 交换数据，失败用 `error` 字符串替代 `result`。`capsule:internal:refresh` 通知目录变化。
 
 声明 `list` 的 Skill 可同时提供 `views:[{kind,label,icon?}]`。工作台在内部胶囊的视图菜单显示这些选项，选择后将对应的 `kind` 传给 `list`。可选的 `icon` 接受工作台内置图标名称，例如 `canvas`、`image`、`code`、`layers`，同时用于菜单项和同类型节点。省略或传入未知值时沿用该类型的默认图标。
 
@@ -164,7 +184,7 @@ iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`
 | `accept` | 可选。`accept({source,target})` 在下载前检查已核对版本的来源。单原件的 `source` 可包含 `filename`、`mime` 和 `size`。返回 `{accepted,reason?}`，`reason` 可显示在工作台。 |
 | `import` | 接受 `{source,file,target}`。`source` 含名称、类别、简介和提交。`file` 是工作台从该版本读取的 `File`，文件集合和数据库提供来源描述。Skill 决定导入、转换或拒绝。 |
 | `export` | 接受 `{item}`，返回 `{name,kind,description,file}`。Skill 将自定义节点转换为标准胶囊可收录的单原件、Markdown 正文或 HTML 入口页。工作台打开「发布副本」表单，用户提交后才新建外层胶囊。 |
-| `prepare-leave` | 可选。工作台在切换节点、打开源码或关闭页面时传入 `{reason}`，值为 `switch`、`source` 或 `close`。Skill 返回 `{allowed}`，可要求用户先在页面内保存或放弃草稿。 |
+| `prepare-leave` | 可选。工作台在切换节点、打开源码、关闭或更新重载页面时传入 `{reason}`，值为 `switch`、`source` 或 `close`。更新重载沿用 `close`。Skill 返回 `{allowed}`，可要求用户先在页面内保存或放弃草稿。 |
 
 声明后，Skill 可发送 `{type:"capsule:internal:state",dirty,active?}` 同步未保存状态和当前节点。`dirty` 为布尔值。`active` 可传节点描述或 `null`，省略时保留原选中项。
 
@@ -180,7 +200,12 @@ iframe 加载后，工作台发送 `{type:"capsule:internal:connect",version:1}`
 
 同一个环境和 Skill 的 CLI 与 UI 共享本机 CAPSULE_SKILL_STATE。缓存、依赖、个人草稿可存放于此。多人共同编辑的内容通过内部库保存，写入需核对版本。代码快照与业务内容独立。
 
-服务端新提交不会重建或覆盖正在运行的页面。本机UI活跃或待核对时，注册和run会限制版本混用；先关闭并核对旧UI，再注册新提交。注册和启动会校验登记work中的受管代码及snapshot，发现本机修改就停止并保留文件；逐文件流式核对Git对象。非受管依赖可以保存在work，snapshot则必须保持干净。run使用另建副本，不会借此检查或执行旧注册work。
+工作台在 Skill 区域上方显示本机和服务端的提交号。新提交不会打断当前页面。保存修改后，在提示条或标题菜单点「更新并重载」。页面可以通过 `prepare-leave` 拒绝关闭。只报告 `dirty` 的页面须先清除未保存状态。工作台会核对点击时的 `sessionId` 和 `latestCommit`，会话或目标版本变化时请重新查看提示。
+
+- 已关闭页面可点「更新并启动」。新版只提供 CLI 时，运行中显示「关闭并更新」，未运行时显示「更新本机版本」。
+- 命令行用 `capsule skill-reload 名称`。它只重启本工作台正在运行且版本落后的页面，未启动时只更新注册。版本一致时保留原会话。CLI 无法询问浏览器草稿，请先在所有打开该 Skill 的窗口保存修改。其他窗口若报告有草稿，工作台会保留其页面供备份，旧进程关闭后可能无法继续保存。
+- 本机客户端在同一生命周期锁内同步精确提交、核验已登记的工作区并准备新版，成功后才停止旧进程、切换登记并按需启动。下载或校验失败会保留原页面。若新进程启动失败，检查提示和新版依赖，再从标题菜单启动协作页面。命令超时先用 `skill-status` 核对结果。
+- 注册、重载和启动逐文件核对 work 中的受管代码与 snapshot，发现本机修改就停止并保留文件。非受管依赖可保存在 work，snapshot 须保持干净。普通注册与 `run` 仍拒绝在旧页面活跃或待核对时混用不同提交。`run` 使用独立副本。
 
 同机多个工作台使用同一配置、服务器和员工身份时，可通过启动进程对随机挑战的签名确认活跃页面并直接嵌入。其他工作台可收起页面，结束进程由启动它的工作台负责。旧版登记或失联进程继续显示待核对。正常关闭有完整停止链；强制杀死客户端或系统异常后的旧UI不被新进程盲目按旧PID终止，status会显示未知会话，应先核对并关闭旧本机进程，再使用skill-stop重置旧登记；旧页面仍可访问时拒绝重置，不按旧PID盲目终止。运行内容不承担生产级进程托管或沙箱隔离。
 

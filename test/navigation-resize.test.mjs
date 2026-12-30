@@ -2,17 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fitNavigationWidths, navigationWidthRange, NavigationResize } from "../web/navigation-resize.mjs";
 
-test("两列宽度为正文留出空间，缩小视口不破坏用户偏好", () => {
-  const preferred = { library: 470, native: 500 };
-  const fit = fitNavigationWidths(preferred, 850, true);
-  assert.ok(fit.library >= 160);
-  assert.ok(fit.native >= 150);
-  assert.ok(fit.library + fit.native <= 850 - 260);
-  assert.deepEqual(preferred, { library: 470, native: 500 });
-  assert.deepEqual(fitNavigationWidths(preferred, 1500, true), preferred);
-  assert.deepEqual(fitNavigationWidths(preferred, 400, true), { library: 160, native: 150 });
-  assert.equal(navigationWidthRange("library", { library: 220, native: 200 }, 900, true).max, 440);
-  assert.equal(navigationWidthRange("native", { library: 220, native: 200 }, 900, true).max, 420);
+test("分栏可占满可用宽度，窗口缩小时保留原始偏好", () => {
+  const preferred = { library: 740, native: 650 };
+  assert.deepEqual(fitNavigationWidths(preferred, 850, true), { library: 740, native: 110 });
+  assert.deepEqual(fitNavigationWidths(preferred, 400, true), { library: 400, native: 0 });
+  assert.deepEqual(fitNavigationWidths(preferred, 1500, true), { library: 740, native: 650 });
+  assert.deepEqual(navigationWidthRange("library", preferred, 1500, true), { min: 0, max: 1500 });
+  assert.deepEqual(navigationWidthRange("native", preferred, 1500, true), { min: 0, max: 760 });
+  assert.deepEqual(fitNavigationWidths({}, 480, true), { library: 160, native: 160 });
+  assert.deepEqual(fitNavigationWidths({ library: 0, native: 480 }, 480, true), { library: 0, native: 480 });
 });
 
 function fixture(t, storage) {
@@ -50,9 +48,11 @@ test("宽度恢复、键盘边界和折叠还原保留各列偏好", (t) => {
   assert.equal(resize.widths.library, 320);
   assert.equal(saved.library, 320);
   resize.keydown("native", key("Home"));
-  assert.equal(resize.widths.native, 150);
+  assert.equal(resize.widths.native, 0);
+  assert.equal(resize.handles.native.dataset.shared, "true");
   resize.keydown("native", key("End"));
-  assert.equal(resize.widths.native, 520);
+  assert.equal(resize.widths.native, 780);
+  assert.equal(resize.handles.native.dataset.shared, "false");
   const preferred = { ...resize.preferred };
   workspace.classList.add("library-collapsed");
   resize.apply();
@@ -102,4 +102,29 @@ test("拖动仅提交最终宽度，取消或折叠撤销未完成拖动并清�
   assert.equal(resize.drag, null);
   assert.equal(resize.preferred.library, 294);
   assert.equal(globalThis.document.body.classList.contains("navigation-resizing"), false);
+});
+
+test("单栏可从零宽拖到另一侧边缘，打开第二列后仍可拉回", (t) => {
+  let saved;
+  const { resize, workspace } = fixture(t, {
+    getItem: () => '{"library":0,"native":650}',
+    setItem(_key, value) { saved = JSON.parse(value); },
+  });
+  workspace.classList.remove("has-native");
+  resize.apply();
+  assert.equal(resize.widths.library, 0);
+  const pointer = clientX => ({ pointerId: 1, clientX, button: 0, preventDefault() {} });
+  resize.start("library", pointer(0));
+  resize.move(pointer(725));
+  assert.equal(resize.widths.library, 725);
+  resize.end(pointer(1200));
+  assert.deepEqual(saved, { library: 1100, native: 650 });
+  workspace.classList.add("has-native");
+  resize.apply();
+  assert.equal(resize.handles.library.dataset.shared, "true");
+  resize.start("library", pointer(1100));
+  resize.end(pointer(-1));
+  assert.deepEqual(saved, { library: 0, native: 650 });
+  assert.deepEqual(resize.widths, saved);
+  assert.equal(resize.handles.native.style.left, "650px");
 });

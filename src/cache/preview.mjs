@@ -1,20 +1,10 @@
+import { localRange, rangeBounds } from "./content-range.mjs";
+import { rangeCandidate } from "./content-stream.mjs";
 import { ContentCache, contentLimits, strongContentTag } from "./content-store.mjs";
 import { revalidatedContent } from "./content.mjs";
 import { readOriginal } from "../operations/original.mjs";
 
 const changed = () => Object.assign(new Error("素材版本已变化，请刷新目录"), { status: 409, code: "CONTENT_VERSION_CHANGED" });
-const invalidRange = () => Object.assign(new Error("原件读取范围无效"), { status: 416 });
-
-function rangeBounds(range, size) {
-  const parts = typeof range === "string" && /^bytes=(\d*)-(\d*)$/.exec(range);
-  if (!parts || (!parts[1] && !parts[2]) || !parts.slice(1).every(value => Number.isSafeInteger(Number(value))))
-    throw invalidRange();
-  const start = parts[1] ? Number(parts[1]) : Math.max(size - Number(parts[2]), 0);
-  const end = parts[1] && parts[2] ? Math.min(Number(parts[2]), size - 1) : size - 1;
-  if (start > end) throw invalidRange();
-  return { start, end };
-}
-
 function validRange(headers, range) {
   const parts = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(headers.get("Content-Range"));
   if (!parts || !Number.isSafeInteger(Number(parts[3]))) return false;
@@ -29,16 +19,14 @@ export async function previewContent(api, name, entry, { commit, range, signal }
   let response;
   const cache = new ContentCache(api.outer?.config ?? api.config);
   const identity = cache.identity(name, entry, api.scope);
-  const hit = await cache.hotPreview(identity, { commit, signal }) ??
+  let hit = await cache.hotPreview(identity, { commit, signal }) ??
     (range !== undefined && await cache.read(identity, contentLimits.fileBytes, { signal, commit }));
+  if (range !== undefined && !hit)
+    hit = await rangeCandidate(cache, identity, { signal, previewCommit: commit, minimum: contentLimits.fileBytes + 1 });
   if (hit?.verified) {
-    const size = hit.bytes.length;
-    const headers = { ETag: hit.etag, "Content-Length": String(size), "Accept-Ranges": "bytes" };
-    if (range === undefined) return new Response(hit.bytes, { headers });
-    const { start, end } = rangeBounds(range, size);
-    headers["Content-Length"] = String(end - start + 1);
-    headers["Content-Range"] = `bytes ${start}-${end}/${size}`;
-    return new Response(hit.bytes.subarray(start, end + 1), { status: 206, headers });
+    if (range !== undefined) return localRange(hit, range);
+    const headers = { ETag: hit.etag, "Content-Length": String(hit.bytes.length), "Accept-Ranges": "bytes" };
+    return new Response(hit.bytes, { headers });
   }
   if (range !== undefined) {
     rangeBounds(range, Number.MAX_SAFE_INTEGER);

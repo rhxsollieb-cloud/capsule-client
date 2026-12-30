@@ -35,7 +35,7 @@ src/database/从SQLite自身读取表结构，适配带主键的业务行操作�
 
 ## 同步与运行
 
-src/cache/content.mjs 和 content-store.mjs 维护轻量原件缓存，登记和磁盘 LRU 位于 client.sqlite。content-budget.mjs 使用 SQLite 触发器维护总量，content-hot.mjs 通过 lru-cache 管理热点字节。默认字节放在 content-cache/，CLI 和工作台通过 management.mjs 共用容量管理及跨盘迁移，位置在回读校验后切换。完整下载还通过 synced-content.mjs 查找已同步的本机原件，每次用当前凭据重验 ETag。src/operations/capsule-archive.mjs 按虚拟位置组织本机 ZIP 流，原件走同一缓存入口。web/polling.mjs 管理纯查询可见性，web/api.mjs 只合并进行中的只读请求。容量、回收及查询频率见[原件缓存与流量](content-cache.md)。
+src/cache/content.mjs、content-store.mjs 和 content-stream.mjs 共用原件索引，content-seed.mjs 在导入与上传确认后登记可重验的候选，登记和磁盘 LRU 位于 client.sqlite。content-budget.mjs 使用 SQLite 触发器维护总量，content-hot.mjs 通过 lru-cache 管理热点字节。默认字节放在 content-cache/，CLI 和工作台通过 management.mjs 共用容量管理及跨盘迁移，位置在回读校验后切换。完整下载还通过 synced-content.mjs 查找已同步的本机原件，每次用当前凭据重验 ETag。src/operations/capsule-archive.mjs 按虚拟位置组织本机 ZIP 流，原件走同一缓存入口。web/polling.mjs 管理纯查询可见性，web/api.mjs 只合并进行中的只读请求。容量、回收及查询频率见[原件缓存与流量](content-cache.md)。
 
 src/operations/admin.mjs维护员工登录设置、兼容凭据、cap三档权限、审计和备份协议，CLI的admin能力组与src/ui/actions.mjs共用。web/admin.mjs负责弹窗生命周期，admin-users/admin-backups/admin-common各自负责面板。服务端根据read/edit/none档位和创建者身份计算有效权限，新cap默认edit。web/permissions.mjs读取me及cap权限投影，以控制交互。兼容长期凭据只在签发时展示。本地原件、缓存和运行记录仍由既有模块管理，账户、密码哈希、会话、保护、审计与备份登记均在服务端顶层SQLite。详见[员工身份](../../capsule-server/docs/access.md)和[备份恢复](../../capsule-server/docs/backups.md)。
 
@@ -47,7 +47,7 @@ src/operations/admin.mjs维护员工登录设置、兼容凭据、cap三档权�
 
 仅当服务端返回 `409 MEDIA_SYNC_REQUIRED` 时，客户端保留目标提交和基线，追加 `media=1` 请求带媒体引用的版本包。其他拒绝原样返回并保留原缓存头。新客户端可直接同步旧服务端的普通版本包，旧客户端遇到云媒体胶囊需先升级。带媒体引用的提交在本机由 `refs/capsule-media` 标记。
 
-同步结果含 `originals` 时，在该目录使用完整原件。Git 工作树 `repository` 保留提交内的引用。首次从旧版缓存迁移时，客户端在切换提交前暂存同路径的候选原件。只有长度、Git blob 摘要和 SHA-256 都与新提交的引用匹配时才复用本机文件。新增或变更的媒体经授权原件接口下载并核验，再与普通文件一起发布。原件目录内有本机改动时停止更新，下载或登记失败时恢复之前的目录和提交。代码胶囊按提交保留原件，运行和注册会核对所选版本并把原件复制到独立工作目录。
+同步结果含 `originals` 时，在该目录使用完整原件。Git 工作树 `repository` 保留提交内的引用。首次从旧版缓存迁移时，客户端在切换提交前暂存同路径的候选原件。只有长度、Git blob 摘要和 SHA-256 都与新提交的引用匹配时才复用本机文件。新增或变更的媒体先以授权提交的指针核验共享缓存，缺失时再从原件接口下载并核验，再与普通文件一起发布。原件目录内有本机改动时停止更新，下载或登记失败时恢复之前的目录和提交。代码胶囊按提交保留原件，运行和注册会核对所选版本并把原件复制到独立工作目录。
 
 下载包广告头必须指向目标提交；已有库先验证bundle前置对象，再导入，Git完整性检查覆盖树和blob。写入Git属性前核对仓库、.git及属性路径不是符号链接，并核对实际工作树。脏工作树、忽略的本机文件、损坏对象，以及偏离本次服务端提交且未登记的本地HEAD均停止同步，保留本机内容。
 
@@ -72,7 +72,7 @@ Windows 默认 home 位于当前用户 LOCALAPPDATA/Capsule，缺少该变量时
 
 client.sqlite的首次schema检测与建表在BEGIN IMMEDIATE内复查版本，允许多个CLI首次共同初始化；已有v3记录保持原状，未知格式不覆盖。元数据发布及当前缓存头在同一SQLite事务中更新。
 
-run仅允许code Skill，从精确提交构建工作目录，核对所选版本、SKILL.md及固定CLI入口。通过分离argv启动独立CLI，不因工程声明第三方依赖一概拒绝，也不隐式安装依赖。src/skills按格式、注册存储、版本工作区、环境、UI进程与管理编排拆分；workspace.mjs负责工作区发布与Git对象校验，environment.mjs统一移除员工、租约及Office JWT三项指定凭据，其他宿主环境仍继承。Skill注册、启动与停止另用跨进程生命周期短锁，退出回写核对原会话，避免不同BFF覆盖登记；不跨UI整个运行期持锁。物理路径归src/storage/paths.mjs，协议、环境和生命周期见[skills.md](skills.md)。
+run仅允许code Skill，从精确提交构建工作目录，核对所选版本、SKILL.md及固定CLI入口。通过分离argv启动独立CLI，不因工程声明第三方依赖一概拒绝，也不隐式安装依赖。src/skills按格式、注册存储、版本工作区、环境、UI进程与管理编排拆分；workspace.mjs负责工作区发布与Git对象校验，environment.mjs统一移除员工、租约及Office JWT三项指定凭据，其他宿主环境仍继承。Skill注册、启动、重载与停止另用跨进程生命周期短锁，退出回写核对原会话，避免不同BFF覆盖登记；不跨UI整个运行期持锁。物理路径归src/storage/paths.mjs，协议、环境和生命周期见[skills.md](skills.md)。
 
 客户端尝试把实际执行结果、工作位置、收集到的stdout/stderr、退出码写入client.sqlite；--log-cap显式选择数据库cap记录cap_run_logs。本机或远端日志保存失败会返回logError并非零退出，不保证失败的那份记录已经持久化，也不自动重新运行工具。环境、依赖与直接CLI调用边界由[skills.md](skills.md)维护。
 

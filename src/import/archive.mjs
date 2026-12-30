@@ -1,12 +1,12 @@
 import { lstat, readdir, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { fingerprint as signature } from "../cache/content-hot.mjs";
 import { execute } from "../system/process.mjs";
 import { entryPath } from "../system/paths.mjs";
 import { assertWindowsEntries } from "../system/windowsPaths.mjs";
 import { bodyEntries } from "../../web/capsule-kinds.mjs";
 
 const excluded = new Set([".git", ".local", "node_modules", ".env", "connection.sqlite", "connection.sqlite-wal", "connection.sqlite-shm"]);
-const signature = (value) => `${value.dev}:${value.ino}:${value.size}:${value.mtimeNs}:${value.ctimeNs}`;
 
 async function inventory(root, kind) {
   const files = [];
@@ -82,5 +82,5 @@ export async function archiveDirectory(directory, target, kind, { run = execute 
   const after = (await inventory(root, kind)).manifest;
   if (after.size !== manifest.size || [...after].some(([path, value]) => manifest.get(path) !== value))
     throw new Error("归档期间目录内容变化，未发送导入");
-  return { file: target, size: (await stat(target)).size };
+  return { file: target, size: (await stat(target)).size, files };
 }

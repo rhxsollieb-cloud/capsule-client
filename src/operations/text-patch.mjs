@@ -14,8 +14,9 @@ export function validatePatchItems(input, { planned = false } = {}) {
   const keys = ["name", "entry", "replacements", ...(planned ? ["token", "commit", "digest"] : [])];
   const names = new Set();
   let total = 0;
-  return input.map((item) => {
-    if (!hasOnly(item, keys)) throw patchError("文字修改清单项字段无效");
+  return input.map((item, index) => {
+    const label = `文字修改清单第 ${index + 1} 项`;
+    if (!hasOnly(item, keys)) throw patchError(`${label}字段无效，可用字段为 ${keys.join("、")}。示例见 help edit`);
     const name = capsuleName(item.name);
     const key = name.toLocaleLowerCase("en-US");
     if (names.has(key)) throw patchError(`每个cap只接受一个原件修改项：${name}`);
@@ -25,8 +26,9 @@ export function validatePatchItems(input, { planned = false } = {}) {
       throw patchError(`计划缺少有效的原件、版本或预演校验值：${name}`);
     if (!Array.isArray(item.replacements) || !item.replacements.length || (total += item.replacements.length) > 100)
       throw patchError("清单最多100条精确替换，每个cap至少一条");
-    const replacements = item.replacements.map((replacement) => {
-      if (!hasOnly(replacement, ["oldText", "newText", "expected"])) throw patchError("精确替换字段无效");
+    const replacements = item.replacements.map((replacement, position) => {
+      if (!hasOnly(replacement, ["oldText", "newText", "expected"]))
+        throw patchError(`${label}第 ${position + 1} 条替换只接受 oldText、newText 和可选的 expected`);
       const { oldText, newText, expected = 1 } = replacement;
       if (!text(oldText) || !oldText || !text(newText) || oldText === newText || !Number.isSafeInteger(expected) || expected < 1 || expected > 1000)
         throw patchError("每条替换需要不同的oldText与newText、1至1000个预期匹配；新文可为空");

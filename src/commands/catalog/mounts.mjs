@@ -6,17 +6,17 @@ export const group = {
   {
     name: "ls", arity: [0,1], handler: "mounts",
     options: { "limit": integer(1, 100), "offset": integer(0, 1000000) },
-    help: "ls [虚拟路径=/] [--limit 数量] [--offset 偏移]\n列出当前路径的直属子项。同一父胶囊的所有入口共享下级。",
+    help: "ls [虚拟路径=/] [--limit 数量] [--offset 偏移]\n列出虚拟路径的直属下级，包括子文档。只知道名称先用 where 名称。新建下级用 create 名称 --kind markdown --into /父路径。同一父胶囊的所有入口共享下级。",
   },
   {
     name: "mount", arity: [2,2], handler: "mounts",
     options: { "dry-run": flag },
-    help: "mount 名称 虚拟路径 [--dry-run]\n新增父子挂载，末段等于胶囊全名。已有下级会在目标父胶囊所有入口显示。预演列出目标的其他可见路径 targetAliases。",
+    help: "mount 名称 虚拟路径 [--dry-run]\n挂载已有胶囊，路径末段等于胶囊全名。新建并挂载用 create 名称 --into /父路径。已有下级会在目标父胶囊所有入口显示。预演列出目标的其他可见路径 targetAliases。",
   },
   {
     name: "position", arity: [1,1], handler: "mounts",
     options: {  },
-    help: "position 虚拟路径\n取得当前路径子树、位置 token 及同一父子挂载的其他可见入口 aliases。",
+    help: "position 虚拟路径\n指定以 / 开头的完整路径，取得子树、位置 token 及同一父子挂载的其他可见入口 aliases。按名称查路径用 where 名称，只看直属下级用 ls /父路径。",
   },
   {
     name: "move", arity: [1,2], handler: "mounts",
@@ -36,7 +36,7 @@ export const group = {
   {
     name: "organize", arity: [0,0], handler: "organization",
     options: { "inspect": flag, "prepare": text, "plan": text, "receipt": text, "dry-run": flag, "limit": integer(1, 100), "offset": integer(0, 1000000) },
-    help: "organize --inspect | --prepare 操作数组JSON文件或- | --plan 计划或预演文件或- [--dry-run] | --receipt ID或latest [--limit 数量 --offset 偏移]\n操作按父子关系生效，覆盖同一父胶囊的全部入口。--prepare读取当前基线并预演，按页核对所有路径变动。用--out保存后交给--plan提交，沿用原基线。结果未知先查receipt，不能自动重放。",
+    help: "organize --inspect | --prepare 操作数组JSON文件或- | --plan 计划或预演文件或- [--dry-run] | --receipt ID或latest [--limit 数量 --offset 偏移]\n[{\"operation\":\"move\",\"path\":\"/草稿/课程.md\",\"to\":\"/已发布/课程.md\"}]\n清单为 1–200 项 JSON 数组。move 用 path 和 to 指定完整路径，mount 用 name 和 path，unmount 只需 path。\n用 --prepare 清单.json --out 计划.json 读取基线并预演，按 index 和 nextOffset 核对所有路径变动。用 --plan 计划.json 提交，沿用原基线。每条父子关系影响同一父胶囊的全部入口。结果未知先查 --receipt，不能自动重放。",
   },
   ],
 };

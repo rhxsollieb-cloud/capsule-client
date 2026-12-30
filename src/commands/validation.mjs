@@ -1,6 +1,12 @@
 import { commandDefinition, kinds } from "./catalog.mjs";
 
 export function validateValues(command, values, positional = [], { scoped = false } = {}) {
+  if (["ls", "position"].includes(command) && positional.length && !positional[0].startsWith("/"))
+    throw Object.assign(new Error(`${command} 需要以 / 开头的虚拟路径。只知道名称时先用 where 名称 查询可见路径`), { status: 400, code: "BAD_REQUEST" });
+  if (command === "create" && (positional[0]?.includes("/") || values.into !== undefined && !values.into.startsWith("/")))
+    throw new Error("create 只接受单个名称，父虚拟路径用 --into /父路径 指定，例如 create 课程笔记.md --kind markdown --into /课程");
+  if (command === "entries" && positional[0]?.startsWith("/"))
+    throw new Error("查看直属下级用 ls /父路径。entries 名称 只列胶囊内部文件");
   if (["read", "details"].includes(command)) {
     if (["from", "around", "anchor"].filter((key) => values[key] !== undefined).length > 1)
       throw new Error(`${command}的--from、--around与--anchor只能选择一项`);
@@ -33,8 +39,14 @@ export function validateValues(command, values, positional = [], { scoped = fals
       throw new Error("文本入口 --entry 需要同时指定 --body");
     if (sources[0] === "") throw new Error("write 输入不能为空");
   }
-  if (command === "put-batch" && (values["dry-run"] ? values.token !== undefined : !values.token))
-    throw new Error("put-batch 预演使用 --dry-run，提交使用 --token 原版本");
+  if (command === "put-batch") {
+    if (values.plan !== undefined) {
+      if (!values.plan || ["token", "atomic", "dry-run"].some(key => values[key] !== undefined))
+        throw new Error("put-batch --plan 沿用预演的版本和提交模式，请保留 --file，省略 --token、--atomic 和 --dry-run");
+      if (values.plan === "-" && values.file === "-") throw new Error("清单和预演文件不能同时从标准输入读取");
+    } else if (values["dry-run"] ? values.token !== undefined : !values.token)
+      throw new Error("put-batch 预演使用 --dry-run，提交使用 --plan 预演文件或 --token 原版本");
+  }
   if (command === "edit") {
     if (values.prepare !== undefined || values.plan !== undefined) {
       if ((values.prepare === undefined) === (values.plan === undefined) || !(values.prepare ?? values.plan) || positional.length ||

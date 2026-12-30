@@ -6,14 +6,37 @@
 
 用 `capsule me` 核对身份，按 `capsule help 组或命令` 展开参数。CLI 默认输出 JSON，程序调用可追加 `--json-errors`。正文或 JSON 的文件参数可用 `-` 从标准输入读取，无需额外的转换工具。
 
-查看一本书的根文件和配图目录，分别读取这两级列表：
+`capsules` 和 `mounts` 是帮助组。执行时直接用 `capsule list` 查询全库可见胶囊，用 `capsule ls /父路径` 查看直属下级。只知道名称时用 `where 名称` 找路径，选定完整路径后可用 `position /完整路径` 读取子树和位置 token。
+
+在已有的 `/课程` 下新建一篇文档，先查看同级内容，再核对名称。名称在当前库内全局唯一，最终由服务端检查。发现同名胶囊时先用 `stat` 和 `where` 核对，挂载已有胶囊用 `mount`。
+
+```sh
+capsule ls /课程
+capsule list --query 课程笔记.md
+capsule create 课程笔记.md --kind markdown --into /课程
+capsule where 课程笔记.md
+```
+
+`--into` 接受父路径，CLI 自动拼接完整名称。成功回执含 `path`、创建提交号和 token。父胶囊的所有入口共享这个下级。顶层用 `--into /`，省略时仍只创建。名称中的 `.md` 原样保留，CLI 不自动补后缀或推断类型，省略 `--kind` 仍为 text。用 `--body 本地文件` 可初始化 Markdown 的 README.md。
+
+创建与挂载分两次写入。父路径不存在或已知不可编辑时在创建前停止。创建成功后，若挂载失败或结果未知，命令非零退出，保留创建回执、目标 `targetPath` 和 `status`（`mount-failed` 或 `mount-unknown`）。使用 `--json-errors` 时这些字段位于 `result`。先查 `where 课程笔记.md`，核对身份、路径及权限，确认缺失后只补 `mount 课程笔记.md /课程/课程笔记.md`。若创建本身未确认，用 `stat` 和原事件核对，勿重复创建。
+
+`entries` 只列胶囊自己的文件，即使有下级也可能只有 README.md。`read` 默认最多 80 行，若 `lines.nextLine` 为 81，可用 `read 课程笔记.md --from 81` 续读并核对同一 token。完整导出用 `get 课程笔记.md ./笔记副本.md`，目标文件须尚未存在。
+
+跨文档查正文用 `search /课程 --text 关键词`，查单个胶囊用 `query 课程笔记.md --text 关键词`。搜索结果按行返回，同一行可能有多处匹配。位置从 1 开始，`column` 是摘录起始列，`matchColumn` 是该行首次命中的列，均按 UTF-16 代码单元计数。`--around` 定位到 Markdown 安全起点后向后读取，查看第 99 行上下各 3 行可用 `read 课程笔记.md --from 96 --limit 7`。
+
+上传 Markdown 附件要写明 `assets/` 路径，省略时会替换正文。复制时可用 `--into` 直接挂到已有父路径，沿用上面的两步写入与失败处理规则。以下两个 TOKEN 分别取自上传前和上传后的版本。
 
 ```sh
 capsule entries 原书.md --directory=
 capsule entries 原书.md --directory assets --limit 30
+capsule put 原书.md assets/说明.txt ./说明.txt --token 上传前TOKEN
+capsule copy 原书.md 教案副本.md --token 上传后TOKEN --into /课程
 ```
 
-多篇正文、媒体或原生目录可以通过同一份 `import-batch` 清单导入。先预演，再提交并用 `--out` 保留逐项回执。
+批量操作的四种 JSON 清单示例可直接用 `help import-batch`、`help edit`、`help put-batch` 和 `help organize` 查看。导入新胶囊用 `import-batch`。其默认类型是 markdown，纯文本文件需写明 `"kind":"text"`。若同时新增父子项，父项排在前面，path 写完整挂载路径。
+
+导入及正文编辑预演退出码 0 表示预演已完成，仍需核对 `canApply`。加 `--out` 时终端同时显示 `canApply` 和 `blockedCount`。若有阻塞项，先核对逐项结果，修正清单并重新预演。使用 `--fields` 也会保留逐项状态和错误原因。
 
 ```sh
 capsule import-batch 清单.json --dry-run
@@ -23,6 +46,7 @@ capsule import-batch 清单.json --verify --out 导入回执.json
 ```json
 [
   {"file":"课程笔记.md","name":"课程.md","path":"/课程.md"},
+  {"file":"价格表.txt","name":"价格表.txt","kind":"text","path":"/课程.md/价格表.txt"},
   {"file":"示例图.png","name":"示例图.png","kind":"image","path":"/课程.md/示例图.png"},
   {"directory":"资料目录","name":"资料包","kind":"files","path":"/课程.md/资料包"}
 ]
@@ -194,7 +218,7 @@ dry-run和apply使用同一规划器及基线校验，apply的offset必须为0�
 
 整库备份经服务端维护屏障生成catalog、原件、Git和必要恢复资料的一致快照；每cap bundle、本机缓存或单文件下载不能替代它。backup-restore仅生成隔离工作区，生产切换、异机存储、周期调度、自动保留和客户端本机state备份仍由独立运维流程负责，见[备份恢复](../../capsule-server/docs/backups.md)。
 
-copy 源cap 副本名称 --token 源token生成独立原件和新Git历史，不继承挂载或源权限；创建完成后可用mount另行组织。只读源也可复制，无访问源拒绝。未知结果先查询副本及事件，不自动重提；具体见[复制说明](../../capsule-server/docs/copy.md)。尚未实现通用跨cap内容引用登记、来源trace、人工审核/标签系统。where只查挂载，不把挂载推断为来源或共享数据。
+`copy 源cap 副本名称 --token 源token [--into 父路径]` 生成独立原件和新 Git 历史，不继承挂载或源权限。省略 `--into` 时只复制，后续可用 mount 组织。只读源也可复制，无访问源拒绝。未知结果先查询副本及事件，不自动重提。具体见[复制说明](../../capsule-server/docs/copy.md)。尚未实现通用跨 cap 内容引用登记、来源追踪、人工审核或标签系统。where 只查挂载。
 
 视频生成、时间轴组合、混音、模型资产、供应商作业恢复与达芬奇交接属于VideoSeed领域能力，不作为知识库CLI缺口。机器JSON帮助和稳定结构化错误是本项目增强；没有声称VideoSeed已有同名机器接口或所有领域能力均已1:1迁移。
 
@@ -206,7 +230,14 @@ copy 源cap 副本名称 --token 源token生成独立原件和新Git历史，不
 
 同一目录型 cap 的多文件更新使用以下两个步骤。清单是 JSON 数组，例如 `[{"local":"video.mp4","remote":"assets/video.mp4"}]`。
 
-要让同一目录的多个小文件共用一个 Git 提交，可在预演及提交命令都加 `--atomic`。服务端 stat 须声明 `batchWriteBytes`。仅支持 files、code、markdown、html 的非媒体文件，包含 Base64 编码的整个请求不超过 1 MiB。所有项共享事件及提交号。失败不降级为逐项重试，结果未知先查版本和事件。默认模式仍按文件顺序提交。
+要让同一目录的多个小文件共用一个 Git 提交，在预演时加 `--atomic`。服务端 stat 须声明 `batchWriteBytes`。仅支持 files、code、markdown、html 的非媒体文件，包含 Base64 编码的整个请求不超过 1 MiB。所有项共享事件及提交号。失败不降级为逐项重试，结果未知先查版本和事件。以下示例使用非媒体附件清单 `[{"local":"说明.txt","remote":"assets/说明.txt"}]`。
+
+```sh
+capsule put-batch 课程.md --file 附件.json --atomic --dry-run --out 附件预演.json
+capsule put-batch 课程.md --file 附件.json --plan 附件预演.json --out 附件回执.json
+```
+
+`--plan` 沿用预演 token 和提交模式，仍须传原名称和 `--file`。核对清单次序、源文件绝对路径、目标路径、大小和修改时间，不保存文件内容快照。文件变化应重新预演。旧版预演缺少校验信息，需要重新生成。也可继续用 `--token` 提交，手动提交时要在两次命令中保持相同的 `--atomic` 设置。下面示例使用默认的逐文件模式。
 
 ```sh
 capsule put-batch "视频案例" --file 发布清单.json --dry-run

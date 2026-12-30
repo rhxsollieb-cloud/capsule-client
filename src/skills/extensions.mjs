@@ -1,3 +1,4 @@
+import { revalidatedContent } from "../cache/content.mjs";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { supportsScope } from "../commands/scope.mjs";
@@ -64,18 +65,15 @@ export function registry(native, input = { version: 1 }) {
 
 async function optionalJSON(api, name, entry, commit) {
   let response;
-  try { response = await api.response(api.path(name, "content", { entry })); }
-  catch (error) { if (error.status === 404) return undefined; throw error; }
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of response.body) {
-    size += chunk.length;
-    if (size > 65536) throw new Error(entry + " 超过 64 KiB");
-    chunks.push(chunk);
+  try { ({ response } = await revalidatedContent(api, name, entry, { maxBytes: 65536 })); }
+  catch (error) {
+    if (error.status === 404) return undefined;
+    if (error.code === "CONTENT_TOO_LARGE") throw new Error(entry + " 超过 64 KiB");
+    throw error;
   }
   if (commit && response.headers.get("X-Capsule-Commit") !== commit)
     throw new Error("读取期间版本发生变化，请重新查看");
-  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  return response.json();
 }
 
 export async function skillRegistry(api) {

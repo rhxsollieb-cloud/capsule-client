@@ -115,6 +115,7 @@ test("guide从任意cwd读取随包原文，分页游标与raw正文相同", asy
   const raw = await invoke(["guide", "skills", "--from", "2", "--limit", "3", "--raw"]);
   assert.equal(raw.code, 0, raw.stderr);
   assert.equal(raw.stdout, page.body);
+  assert.match(raw.stderr, /guide skills --from 5 --limit 3 --raw/);
   const eof = JSON.parse((await invoke(["guide", "skills", "--from", String(lines.length + 5)])).stdout);
   assert.equal(eof.body, "");
   assert.equal(eof.next, null);

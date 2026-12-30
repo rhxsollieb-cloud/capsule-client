@@ -42,7 +42,7 @@ async function release(file, identity, info) {
   await unlink(file);
 }
 
-export async function withCacheLock(file, operation, { timeoutMs = 30000, pollMs = 50, signal } = {}) {
+export async function withCacheLock(file, operation, { timeoutMs = 30000, pollMs = 50, signal, onWait } = {}) {
   if (!Number.isFinite(timeoutMs) || timeoutMs < 0 || !Number.isFinite(pollMs) || pollMs <= 0)
     throw new Error("缓存锁等待范围无效");
   signal?.throwIfAborted();
@@ -64,6 +64,8 @@ export async function withCacheLock(file, operation, { timeoutMs = 30000, pollMs
       try { await link(claim, file); acquired = true; }
       catch (error) {
         if (error.code !== "EEXIST") throw error;
+        onWait?.();
+        onWait = undefined;
         let owner;
         try { owner = await ownerAt(file); }
         catch (failure) {

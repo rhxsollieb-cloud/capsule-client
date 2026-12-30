@@ -11,6 +11,7 @@ import { registeredChannels } from "./extensions.mjs";
 
 const failure = (message, code = "SKILL_LOCAL") => Object.assign(new Error(message), { status: 409, code });
 const active = (session) => session && ["starting", "running", "stopping"].includes(session.state);
+const unresolved = (session) => active(session) || session?.state === "unknown";
 const publicSession = (session) => ({ id: session.id, state: session.state, ...(session.url ? { url: session.url } : {}),
   ...(session.channels ? { channels: session.channels } : {}),
   ...(session.child?.pid ? { pid: session.child.pid } : {}),
@@ -39,24 +40,46 @@ export class SkillManager {
   async lifecycle(name, operation) {
     try { return await withCacheLock(skillPaths(this.config, name).directory + ".lifecycle.lock", operation, { timeoutMs: 0 }); }
     catch (error) {
-      if (error.code === "CACHE_BUSY") throw failure("另一个本机客户端正在注册、启动或关闭此Skill，请查询原状态后重试", "SKILL_BUSY");
+      if (error.code === "CACHE_BUSY") throw failure("另一个本机客户端正在操作此 Skill，请查询原状态后重试", "SKILL_BUSY");
       throw error;
     }
   }
   register(name) { name = capsuleName(name); return this.serial(name, () => this.registerNow(name)); }
-  async registerNow(name) {
-    const synced = await synchronize(this.api, name, { kind: "code" });
+  reload(name, principal, { sessionId, latestCommit } = {}) {
+    name = capsuleName(name);
+    return this.serial(name, () => this.registerNow(name, { reload: true, principal, sessionId, latestCommit }));
+  }
+  async registerNow(name, { reload = false, principal, sessionId, latestCommit } = {}) {
     const previous = await readRegistration(this.config, name);
-    if (previous?.lastSession?.id !== this.sessions.get(name)?.id && previous?.lastSession && ["starting", "running", "stopping", "unknown"].includes(previous.lastSession.state))
-      throw failure("上次 Skill UI 会话尚未核对，请先关闭旧进程并使用 skill-stop 重置旧登记", "SKILL_SESSION_UNKNOWN");
-    if (previous) await verifySkillWorkspace(previous);
-    if (active(this.sessions.get(name))) {
-      if (previous?.commit === synced.commit) return this.status(name);
-      throw failure("Skill UI 正在运行旧提交，请先停止再注册新版本", "SKILL_UPDATE_PENDING");
+    const session = this.sessions.get(name);
+    const last = previous?.lastSession;
+    if (unresolved(last) && (!session || last.id !== session.id))
+      throw failure("上次 Skill UI 会话尚未核对，请在原工作台更新，或先关闭旧进程并使用 skill-stop 重置旧登记", "SKILL_SESSION_UNKNOWN");
+    if (reload && (sessionId !== undefined || active(session))) {
+      const matches = session?.state === "running" && last?.id === session.id && (sessionId === undefined || session.id === sessionId);
+      if (!matches) throw failure("协作页面已变化，请核对当前会话后再更新", "SKILL_SESSION_CHANGED");
     }
+    const synced = await synchronize(this.api, name, { kind: "code" });
+    if (latestCommit !== undefined && synced.commit !== latestCommit)
+      throw failure("服务端版本已变化，请核对新提交后再更新", "SKILL_VERSION_CHANGED");
+    if (previous) await verifySkillWorkspace(previous);
+    if (previous?.commit === synced.commit && (reload || active(session))) return this.status(name);
+    if (active(session) && !reload)
+      throw failure("Skill UI 正在运行旧提交，请在工作台选择「更新并重载」或使用 skill-reload", "SKILL_UPDATE_PENDING");
+
+    // Finish downloads and validation while the old page is still usable.
     const record = await prepareSkillWorkspace(this.config, synced);
+    const restart = reload && session?.state === "running";
+    const channels = restart && record.uiEntry ? await registeredChannels(record.snapshot) : undefined;
+    if (restart) {
+      const current = await this.api.json(this.api.path(name));
+      if (current.commit !== record.commit)
+        throw failure("准备期间服务端又有新提交，请核对后再更新", "SKILL_VERSION_CHANGED");
+      await this.stopNow(name);
+    }
     await saveRegistration(this.config, record);
     this.sessions.delete(name);
+    if (restart && record.uiEntry) return this.launch(record, principal, channels);
     return this.status(name);
   }
   async status(name, principal, cap) {
@@ -76,7 +99,7 @@ export class SkillManager {
     const local = this.sessions.get(name);
     const session = local && (!previousState || local.id === previousState.id) ? local : undefined;
     const peer = !session && await peerSession(record, principal);
-    const state = peer ? "running" : session ? session.state : previousState && ["running", "starting", "stopping"].includes(previousState.state) ? "unknown" : record ? "registered" : "unregistered";
+    const state = peer ? "running" : session ? session.state : unresolved(previousState) ? "unknown" : record ? "registered" : "unregistered";
     return { name, registered: Boolean(record), state,
       ...(typeof latest?.hasUI === "boolean" ? { latestHasUI: latest.hasUI, hasUI: latest.hasUI } : {}),
       ...(latest ? { latestCommit: latest.commit, needsConversion: latest.runtime?.engine !== "node" || latest.runtime?.entry !== CLI_ENTRY } : {}),
@@ -98,40 +121,44 @@ export class SkillManager {
       if (!record.uiEntry) throw failure("此 Skill 没有 scripts/ui.mjs；直接使用独立 CLI 即可", "SKILL_NO_UI");
       await verifySkillWorkspace(record);
       const channels = await registeredChannels(record.snapshot);
-      const session = spawnInterface(record, { development: this.config.development, redact: (value) => this.api.redact(value), onExit: async (finished) => {
-        await updateRegistrationSession(this.config, name, finished.id, publicSession(finished));
-      } });
-      session.owner = createOwner(this.shared.ownerPort, principal, this.shared.ownerIPv6);
-      session.channels = channels;
-      record.owner = session.owner;
-      this.sessions.set(name, session);
-      try {
-        await saveRegistration(this.config, { ...record, lastSession: publicSession(session) });
-        const url = await session.ready;
-        const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
-        await response.body?.cancel();
-        if (!response.ok) throw new Error(`Skill UI 地址尚不可浏览（HTTP ${response.status}）`);
-        if (session.state !== "starting") throw new Error("Skill UI 在就绪后退出");
-        session.state = "running";
-        await saveRegistration(this.config, { ...record, lastSession: publicSession(session) });
-        return this.status(name);
-      } catch (error) {
-        session.error = this.api.redact(error.message);
-        session.state = "failed";
-        try { await stopProcess(session); }
-        catch (stopping) { session.error += `；停止进程未确认：${this.api.redact(stopping.message)}`; }
-        try { await saveRegistration(this.config, { ...record, lastSession: publicSession(session) }); }
-        catch (saving) { session.error += `；状态登记未保存：${this.api.redact(saving.message)}`; }
-        throw Object.assign(new Error(session.error), { status: 409, code: "SKILL_UI_FAILED" });
-      }
+      return this.launch(record, principal, channels);
     });
+  }
+  async launch(record, principal, channels) {
+    const { name } = record;
+    const session = spawnInterface(record, { development: this.config.development, redact: (value) => this.api.redact(value), onExit: async (finished) => {
+      await updateRegistrationSession(this.config, name, finished.id, publicSession(finished));
+    } });
+    session.owner = createOwner(this.shared.ownerPort, principal, this.shared.ownerIPv6);
+    session.channels = channels;
+    record.owner = session.owner;
+    this.sessions.set(name, session);
+    try {
+      await saveRegistration(this.config, { ...record, lastSession: publicSession(session) });
+      const url = await session.ready;
+      const response = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+      await response.body?.cancel();
+      if (!response.ok) throw new Error(`Skill UI 地址尚不可浏览（HTTP ${response.status}）`);
+      if (session.state !== "starting") throw new Error("Skill UI 在就绪后退出");
+      session.state = "running";
+      await saveRegistration(this.config, { ...record, lastSession: publicSession(session) });
+      return this.status(name);
+    } catch (error) {
+      session.error = this.api.redact(error.message);
+      session.state = "failed";
+      try { await stopProcess(session); }
+      catch (stopping) { session.error += `；停止进程未确认：${this.api.redact(stopping.message)}`; }
+      try { await saveRegistration(this.config, { ...record, lastSession: publicSession(session) }); }
+      catch (saving) { session.error += `；状态登记未保存：${this.api.redact(saving.message)}`; }
+      throw Object.assign(new Error(session.error), { status: 409, code: "SKILL_UI_FAILED" });
+    }
   }
   stop(name) { name = capsuleName(name); return this.serial(name, async () => { await this.stopNow(name); return this.status(name); }); }
   async stopNow(name) {
     const session = this.sessions.get(name);
     if (!session) {
       const record = await readRegistration(this.config, name);
-      if (record?.lastSession && ["starting", "running", "stopping", "unknown"].includes(record.lastSession.state)) {
+      if (unresolved(record?.lastSession)) {
         if (record.lastSession.url) {
           let response;
           try { response = await fetch(record.lastSession.url, { redirect: "manual", signal: AbortSignal.timeout(2000) }); }

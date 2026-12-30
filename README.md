@@ -96,7 +96,7 @@ backup-restore必须先预演并核对确认字段，仅在服务端受控恢复
 
 Agent通过CLI调用同一客户端，可直接使用node src/cli.mjs，安装短命令后可使用capsule。先执行login或使用同一配置已有会话，非交互用--password-file文件或-读取密码，不传明文密码argv。会话和前端一样12小时到期，先用me核对身份，再查范围、展开正文；内容修改携当前token，运行代码使用run，回撤使用revert及event查询。名称、虚拟路径和原生entry的区别见[数据规范](docs/data-format.md)。
 
-帮助按auth/capsules/content/database/mounts/versions/office/skills/system/admin/leases分组；`help 组或命令 --json`返回同一命令声明的机器形式。CLI和图形入口复用客户端操作；命令覆盖、输出预算、搜索和批量组织的语义见[CLI说明](docs/cli-parity.md)。
+`capsules`、`mounts` 等是帮助组，执行命令时省略组名。用 `help 组或命令 --json` 读取机器声明。查子文档先用 `ls /父路径`，只知道名称时先用 `where 名称` 找到可见路径。用 `list` 查全库概要，用 `entries 名称` 查胶囊自己的文件。更多示例见 [CLI 说明](docs/cli-parity.md)。
 
 第一次接触胶囊时，用`guide`列出主题，`guide data`了解数据模型，`guide cli`查看单项与批量操作，`guide skills`了解胶囊 Skill 接口，`guide skill-sdk`查询[远程开发与缓存](docs/skill-sdk.md)。指南离线读取随包文档，按 lines.nextLine 续读，也可用 --raw 取得所选说明正文。
 
@@ -132,7 +132,7 @@ CLI get、Office预览和工作台小原件共用有界原件缓存，每次条�
 
 CLI 确认写入后，会自动刷新此服务端、此胶囊已有的原件缓存和已同步的 Git 工作树。没有缓存时不会主动下载副本。遇到本地改动或网络故障，已成功的写入仍返回原回执，另附 `cacheWarnings`。保留本地改动后按需执行 `sync` 或重新读取，避免重复提交。需要离线文件时用 `get` 导出，后续提交不会改动导出的文件。详见[写入后刷新](docs/content-cache.md#cli-写入后刷新)。
 
-代码Skill使用SKILL.md和独立CLI，协作页面可选且纯本机运行。skill-register/status/start/stop经本机客户端稳定通道管理，Agent CLI与页面共享本机状态；无需协作时直接run，不启动页面。格式、就绪协议、升级及示例见[Skill说明](docs/skills.md)。
+代码Skill使用SKILL.md和独立CLI，协作页面可选且纯本机运行。skill-register/status/start/reload/stop 经本机客户端管理，Agent CLI 与页面共享本机状态。发现新版本后，保存修改并在工作台点「更新并重载」，也可执行 `capsule skill-reload 名称`。无需协作时直接 run，不启动页面。格式、就绪协议、升级及示例见[Skill说明](docs/skills.md)。
 
 ## 渐进读取
 
@@ -144,11 +144,22 @@ list查询cap概要，ls展开虚拟位置，entries列举原生内容；read/de
 
 ## 创建与写入
 
-同一目录型 cap 的多文件更新用 `put-batch 名称 --file 清单.json --dry-run` 预演，再用返回的 token 提交。清单格式、占用和部分成功回执见[CLI 工作流程](docs/cli-parity.md#复刻与发布)。
+在已有父路径下新建 Markdown 文档，用 `--into` 指定父路径。名称只写一次，需保留的 `.md` 写在名称中，类型用 `--kind markdown` 指定。
 
 ```sh
-node src/cli.mjs create 工具 --description 工具入口
-node src/cli.mjs mount 工具 /工具
+node src/cli.mjs ls /课程
+node src/cli.mjs create 课程笔记.md --kind markdown --into /课程
+node src/cli.mjs where 课程笔记.md
+```
+
+省略 `--into` 只创建胶囊，`--into /` 挂到顶层。创建和挂载分两次提交。若已创建但挂载未确认，先用 `where` 核对，确认缺失后只补 `mount`。详见[常用流程](docs/cli-parity.md#常用流程)。
+
+复制到指定位置可用 `copy 源名称 副本名称 --token 源token --into /父路径`。批量导入新胶囊用 `import-batch`，默认类型为 markdown，普通文本请显式指定 text。批量改正文和整理位置分别用 `edit --prepare` 和 `organize --prepare`，对应的命令帮助中有 JSON 清单示例。
+
+同一目录型 cap 的多文件更新用 `put-batch 名称 --file 清单.json --dry-run --out 预演.json` 预演，小型非媒体附件需要同一次提交时追加 `--atomic`。再用 `put-batch 名称 --file 清单.json --plan 预演.json` 沿用原版本和提交方式。清单格式、占用和部分成功回执见[CLI 工作流程](docs/cli-parity.md#复刻与发布)。
+
+```sh
+node src/cli.mjs create 工具 --description 工具入口 --into /
 node src/cli.mjs create 求和工具 --kind code
 node src/cli.mjs stat 求和工具
 ```

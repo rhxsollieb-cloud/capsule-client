@@ -171,3 +171,46 @@ test("取消超大原件下载立即停止上游，不发布缓存或调用消�
   assert.equal((await manageCache(config)).entries, 0);
   assert.ok(!(await readdir(cache.root)).some(path => path.startsWith(".capsule-stream-")));
 });
+
+test("按版本取回大工程逐次 HEAD，复用已校验原件，撤权、换版或伪造内容不返回", async t => {
+  const { config } = await fixture(t);
+  const { readCachedOriginal } = await import("../src/skills/stream.mjs");
+  let item = sample(large), commit = "a".repeat(40), token = "current", denied = false;
+  let heads = 0, gets = 0, body = item;
+  const api = {
+    config, path: () => "project",
+    async response(path, init) {
+      const headers = { "X-Capsule-Commit": commit, "X-Capsule-Token": token, ETag: item.etag };
+      if (init.method === "HEAD") {
+        heads++;
+        if (denied) throw Object.assign(Error("denied"), { status: 403 });
+        return new Response(null, { headers });
+      }
+      gets++;
+      assert.equal(init.headers["If-Match"], item.etag);
+      return body.response(headers);
+    },
+  };
+  const read = (expectedToken = token) => readCachedOriginal(api, "拍摄", "assets/project.blend", { expectedToken },
+    async (response, { cacheHit }) => {
+      assert.equal(response.headers.get("X-Capsule-Token"), token);
+      assert.equal(response.headers.get("X-Capsule-Commit"), commit);
+      assert.equal(await checksum(response), item.sha256);
+      return cacheHit;
+    });
+  assert.deepEqual(await Promise.all([read(), read()]).then(items => items.sort()), [false, true]);
+  assert.equal(gets, 1);
+  denied = true;
+  await assert.rejects(read(), { status: 403 });
+  denied = false;
+  token = "updated";
+  commit = "b".repeat(40);
+  await assert.rejects(read("current"), { code: "CONTENT_VERSION_CHANGED" });
+  assert.equal(await read(), true);
+  item = sample(large, 2);
+  await assert.rejects(read(), { code: "CONTENT_INTEGRITY" });
+  body = item;
+  assert.equal(await read(), false);
+  assert.equal(await read(), true);
+  assert.deepEqual([heads, gets], [8, 3]);
+});

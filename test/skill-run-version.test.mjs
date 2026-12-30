@@ -54,3 +54,32 @@ console.log(process.env.CAPSULE_SKILL_STATE);
   assert.equal(await readFile(join(paths.state, "counter.txt"), "utf8"), "11");
   assert.equal((await readRegistration(api.config, record.name)).lastSession.state, "running");
 });
+
+test("显式隔离运行使用当前提交专属目录，保留旧页登记和草稿，默认仍拒绝", async t => {
+  const { api, record, update } = await repositoryFixture(t, "console.log('old');");
+  const old = { name: record.name, commit: record.commit, lastSession: { state: "running" } };
+  await saveRegistration(api.config, old);
+  const paths = skillPaths(api.config, record.name);
+  await mkdir(paths.state, { recursive: true });
+  const draft = join(paths.state, "draft");
+  await writeFile(draft, "pending");
+  const code = `
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const file = join(process.env.CAPSULE_SKILL_STATE, 'draft');
+console.log(existsSync(file), process.env.CAPSULE_SKILL_STATE);
+writeFileSync(file, 'CLI');
+`;
+  const current = await update(code);
+  const run = () => runCapsule(api, record.name, [], { isolated: true });
+  const first = await run();
+  assert.equal(first.isolated, true);
+  assert.equal(first.commit, current);
+  assert.equal(first.stdout.trim(), "false " + join(paths.directory, "cli-state", current));
+  assert.match((await run()).stdout, /^true /);
+  const next = await update(code + "\n");
+  assert.equal((await run()).stdout.trim(), "false " + join(paths.directory, "cli-state", next));
+  assert.equal(await readFile(draft, "utf8"), "pending");
+  assert.equal((await readRegistration(api.config, record.name)).commit, old.commit);
+  await assert.rejects(runCapsule(api, record.name), /未启动脚本.*--isolated/);
+});

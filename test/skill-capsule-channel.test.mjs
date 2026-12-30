@@ -40,7 +40,7 @@ test("仅连接已加载的回环 iframe，通过该来源交换文件和通知"
   receive("declare", { version: 1 });
   await assert.rejects(channel.request("ls", { path: "/" }), /暂未提供/);
   load();
-  assert.deepEqual(messages, [{ data: { type: protocol + "connect", version: 1 }, target: origin }]);
+  assert.deepEqual(messages, [{ data: { type: protocol + "connect", version: 1, supportsLocateOnly: true }, target: origin }]);
   receive("declare", { version: 1 }, { origin: "http://localhost:12345" });
   receive("declare", { version: 1 }, { source: {} });
   receive("declare", { version: 2 });

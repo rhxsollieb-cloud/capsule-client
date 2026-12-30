@@ -34,7 +34,7 @@ function* changedCapsules({ command, positional, values }, result) {
   }
   if (command === "import-batch") {
     for (const item of result.items) {
-      if (item.commit && ["created", "stored", "mounted"].includes(item.status)) yield { name: item.name };
+      if (item.commit && ["created", "stored", "mounted"].includes(item.status)) yield originals(item.name, []);
     }
     return;
   }
@@ -67,7 +67,10 @@ function* changedCapsules({ command, positional, values }, result) {
       yield { name: result.previousName, retired: true };
       yield { name };
       break;
-    case "convert-skill": case "create": case "import": case "copy": yield { name }; break;
+    // A new import only has unbound local candidates. They will be checked
+    // on first use, without a second network request per archived file.
+    case "import": yield originals(name, []); break;
+    case "convert-skill": case "create": case "copy": yield { name }; break;
   }
 }
 
@@ -86,7 +89,7 @@ export async function refreshAfterWrite(api, args, result, stderr) {
     }
   } catch (error) { warn(args.command, "写入回执", error); }
   if (warnings.length) {
-    result.cacheWarnings = warnings;
+    result.cacheWarnings = [...(result.cacheWarnings ?? []), ...warnings];
     for (const { name, target, message } of warnings)
       stderr?.write(`服务端已提交，请勿重复写入。未刷新 ${name} 的 ${target} 缓存：${message}\n`);
   }

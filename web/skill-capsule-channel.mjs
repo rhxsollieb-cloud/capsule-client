@@ -44,7 +44,7 @@ export function connectSkillCapsules(frame, { onDeclare, onRefresh, onDrop, onSt
     reset("Skill 页面已重新载入，请先核对未确认的操作结果");
     if (closed) return;
     origin = loopbackOrigin(frame.src);
-    if (origin) frame.contentWindow?.postMessage({ type: protocol + "connect", version: 1 }, origin);
+    if (origin) frame.contentWindow?.postMessage({ type: protocol + "connect", version: 1, supportsLocateOnly: true }, origin);
   }
 
   function receive(event) {

@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ApiClient } from "../src/api/client.mjs";
+import { parseArguments } from "../src/commands/arguments.mjs";
+import { dispatch } from "../src/commands/dispatch.mjs";
 import { Authentication, configuredConnection } from "../src/operations/auth.mjs";
 import { adminOperation } from "../src/operations/admin.mjs";
 import { SkillManager } from "../src/skills/manager.mjs";
@@ -43,19 +45,26 @@ test("CLI当前登录会话独立授权Skill，不能借本机身份访问保护
   assert.equal((await noCaller.json()).code, "LOCAL_LOGIN_REQUIRED");
   assert.equal(host.sessions.has(ordinary.name), false);
   await assert.rejects(localSkillAction(caller, "skill-register", protectedCap.name), { status: 404 });
+  await assert.rejects(localSkillAction(caller, "skill-reload", protectedCap.name), { status: 404 });
   assert.equal(host.sessions.has(protectedCap.name), false);
   const started = await localSkillAction(caller, "skill-start", ordinary.name);
   assert.equal(started.state, "running");
   assert.equal(await (await fetch(started.session.url)).text(), "caller skill");
   assert.equal(host.sessions.has(ordinary.name), true);
+  const changed = await application.capsules.update(ordinary.name, { token: ordinary.token, description: "更新协作工具" });
+  const updated = await dispatch(parseArguments(["skill-reload", ordinary.name]), new ApiClient(caller));
+  assert.equal(updated.commit, changed.commit);
+  assert.notEqual(updated.session.id, started.session.id);
+  assert.equal(updated.state, "running");
   const credentials = await adminOperation(admin, "credentials", { userId: user.user.id });
   const session = credentials.items.find((item) => item.id === login.principal.credentialId);
   assert.equal(session.kind, "session");
   await adminOperation(admin, "credential-revoke", { id: session.id, revision: session.revision });
   await assert.rejects(localSkillAction(caller, "skill-status", ordinary.name), { status: 401 });
+  await assert.rejects(localSkillAction(caller, "skill-reload", ordinary.name), { status: 401 });
   await assert.rejects(localSkillAction(caller, "skill-stop", ordinary.name), { status: 401 });
   // A separately authenticated maintainer can stop the shared local session.
   const stopped = await localSkillAction({ ...caller, token: "integration-only-token" }, "skill-stop", ordinary.name);
   assert.equal(stopped.state, "stopped");
-  await assert.rejects(fetch(started.session.url, { signal: AbortSignal.timeout(1500) }));
+  await assert.rejects(fetch(updated.session.url, { signal: AbortSignal.timeout(1500) }));
 });

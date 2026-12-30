@@ -1,3 +1,4 @@
+import { revalidatedContent } from "../cache/content.mjs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join, dirname } from "node:path";
 import { capsuleName, entryPath } from "../system/paths.mjs";
@@ -39,7 +40,7 @@ async function materialize(api, source, files, directory) {
     await mkdir(dirname(target), { recursive: true });
     const path = api.path(source.name, "content", { entry: file.path });
     const downloaded = await api.download(path, target, { openResponse: async () => {
-      const response = await api.response(path);
+      const { response } = await revalidatedContent(api, source.name, file.path, { allowStreaming: true, expectedToken: source.token });
       if (response.headers.get("X-Capsule-Commit") !== source.commit) {
         await response.body?.cancel();
         throw new Error("传输期间来源发生变化");

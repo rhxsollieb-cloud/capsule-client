@@ -2,6 +2,7 @@ import { createReadStream } from "node:fs";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
+import { seedUploads } from "../cache/content-seed.mjs";
 import { capsuleName } from "../system/paths.mjs";
 import { archiveDirectory } from "../import/archive.mjs";
 import { directoryImportKinds } from "../../web/capsule-kinds.mjs";
@@ -26,6 +27,7 @@ export async function importDirectory(api, { directory, name, kind = "markdown",
     catch { throw Object.assign(new Error("导入响应未确认，请先查询目标名称，不要重新导入"), { code: "IMPORT_RESULT_UNKNOWN", uncertain: true }); }
     if (record.name !== name || typeof record.token !== "string")
       throw Object.assign(new Error("导入响应不完整，请查询目标及事件，不要重新导入"), { code: "IMPORT_RESULT_UNKNOWN", uncertain: true, eventId: record.eventId });
+    await seedUploads(api, name, record, archive.files);
     return record;
   } catch (error) {
     if (error.uncertain || error.eventId || error.code === "PUBLISH_PENDING")

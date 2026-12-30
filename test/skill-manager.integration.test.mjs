@@ -60,10 +60,10 @@ test("真实注册不执行UI，独立CLI与本机UI共享状态，停止和客�
   try {
     await ui.start();
     const session = await fetch(ui.url + "/ui/session").then((response) => response.json());
-    async function action(actionName, expected = 200) {
+    async function action(actionName, expected = 200, fields = {}) {
       const response = await fetch(ui.url + "/ui/action", {
         method: "POST", headers: { Origin: ui.url, "Content-Type": "application/json", "X-Capsule-Session": session.csrfToken },
-        body: JSON.stringify({ action: actionName, name: cap.name }),
+        body: JSON.stringify({ action: actionName, name: cap.name, ...fields }),
       });
       const result = await response.json();
       assert.equal(response.status, expected, JSON.stringify(result));
@@ -113,6 +113,8 @@ test("真实注册不执行UI，独立CLI与本机UI共享状态，停止和客�
     const active = await action("skill-status");
     assert.equal(active.updateAvailable, true);
     assert.equal(active.session.url, running.session.url);
+    const stale = await action("skill-reload", 409, { sessionId: "old-session", latestCommit: changed.commit });
+    assert.equal(stale.code, "SKILL_SESSION_CHANGED");
     assert.equal(await fetch(running.session.url).then((response) => response.text()), "written-by-ui");
     const stopped = await action("skill-stop");
     assert.equal(stopped.state, "stopped");
@@ -126,6 +128,47 @@ test("真实注册不执行UI，独立CLI与本机UI共享状态，停止和客�
     await unreachable(restarted.session.url);
     assert.throws(() => process.kill(nextPid, 0), { code: "ESRCH" });
   } finally { await ui.close(); }
+});
+
+test("重载先核对会话、提交与本机修改，切换进程后沿用状态，纯 CLI 新版关闭旧页面", {
+  skip: missingServer, timeout: 60000,
+}, async (t) => {
+  const { application, api, config, manager, cap } = await skillFixture(t);
+  t.after(() => manager.close());
+  const original = await manager.start(cap.name);
+  const record = await readRegistration(config, cap.name);
+  await writeFile(join(record.state, "value.txt"), "kept");
+  const next = await application.capsules.write(cap.name, {
+    token: cap.token, entry: "scripts/ui.mjs", body: uiSource.replace("response.end(await", 'response.end("new:" + await'),
+  });
+  const expected = { sessionId: original.session.id, latestCommit: next.commit };
+  const peer = new SkillManager(api);
+  await assert.rejects(peer.reload(cap.name), { code: "SKILL_SESSION_UNKNOWN" });
+  await assert.rejects(manager.reload(cap.name, null, { ...expected, latestCommit: cap.commit }), { code: "SKILL_VERSION_CHANGED" });
+  const source = join(record.work, "scripts/ui.mjs");
+  await writeFile(source, uiSource + "// local");
+  await assert.rejects(manager.reload(cap.name), /受管代码有修改/);
+  assert.equal(await readFile(source, "utf8"), uiSource + "// local");
+  assert.equal((await readRegistration(config, cap.name)).commit, cap.commit);
+  assert.equal(await (await fetch(original.session.url)).text(), "kept");
+  await writeFile(source, uiSource);
+
+  const updated = await manager.reload(cap.name, null, expected);
+  assert.equal(updated.state, "running");
+  assert.equal(updated.commit, next.commit);
+  assert.equal(updated.updateAvailable, false);
+  assert.notEqual(updated.session.id, original.session.id);
+  assert.throws(() => process.kill(original.session.pid, 0), { code: "ESRCH" });
+  assert.equal(await (await fetch(updated.session.url)).text(), "new:kept");
+  assert.equal((await manager.reload(cap.name)).session.id, updated.session.id);
+  await assert.rejects(manager.reload(cap.name, null, expected), { code: "SKILL_SESSION_CHANGED" });
+  const cli = await application.capsules.removeEntry(cap.name, "scripts/ui.mjs", next.token);
+  const closed = await manager.reload(cap.name);
+  assert.equal(closed.commit, cli.commit);
+  assert.equal(closed.hasUI, false);
+  assert.equal(closed.state, "registered");
+  await unreachable(updated.session.url);
+  assert.equal((await runCapsule(api, cap.name, ["get"])).stdout, "kept");
 });
 
 test("本机受管work被修改时拒绝启动且保留原文件与注册", {

@@ -55,7 +55,7 @@ export const group = {
   {
     name: "search", arity: [0,1], handler: "discovery",
     options: { "kind": text, "query": text, "text": text, "limit": integer(1, 100), "offset": integer(0, 1000000), "scan-all": flag },
-    help: "search [虚拟路径或概要关键词] [--kind 类别 --query 概要文字 --text 正文文字 --limit 数量 --offset 偏移 --scan-all]\n按虚拟范围去重查询cap，正文匹配返回来源、条目、行号与范围提示；不另建cap内部索引。total/offset/nextOffset按候选cap计数，不是全部命中数；scanned说明扫描范围，incomplete说明单cap限额及续查方式。--scan-all在页数和输出预算内自动续页，未完成时沿返回的nextOffset继续；预算不足可减小--limit或使用--out。",
+    help: "search [虚拟路径或概要关键词] [--kind 类别 --query 概要文字 --text 正文文字 --limit 数量 --offset 偏移 --scan-all]\n跨文档查正文用 search /父路径 --text 关键词。--query 只查概要。matches 每条表示一行，line 是行号，column 是摘录起始列，matchColumn 是该行首次命中列，均从 1 开始，列按 UTF-16 计数。\n按虚拟范围去重，total、offset、nextOffset 按候选胶囊计数，scanned 表示扫描范围。--scan-all 在页数和输出预算内自动续页。未完成时按 nextOffset 继续，检查 incomplete、matchesTruncated 和 positionsTruncated。预算不足可减小 --limit 或使用 --out。",
   },
   ],
 };

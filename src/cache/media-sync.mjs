@@ -3,6 +3,8 @@ import { constants, createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, rename } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { entryPath, regularEntry } from "../system/paths.mjs";
+import { ContentCache, transferTimeout } from "./content-store.mjs";
+import { withTaggedStream } from "./content-stream.mjs";
 import { git } from "../system/process.mjs";
 
 const prefix = "\0capsule-media-v1 ";
@@ -91,22 +93,31 @@ export async function verifyBytes(path, file) {
 async function downloadMedia(api, capsule, path, file, destination) {
   const url = api.path(capsule.name, "content", { entry: path });
   const tag = '"' + file.oid + '"';
-  await api.download(url, destination, {
-    mode: file.executable ? 0o755 : 0o644,
-    openResponse: async () => {
-      const response = await api.response(url, {
-        headers: { "If-Match": tag },
-        signal: AbortSignal.timeout(30 * 60 * 1000),
-      });
-      if (response.status !== 200 || response.headers.get("ETag") !== tag ||
-          response.headers.get("X-Capsule-Commit") !== capsule.commit ||
-          response.headers.get("Content-Length") !== String(file.size)) {
-        await response.body?.cancel();
-        throw new Error("媒体原件的版本或大小已变化，请重新同步");
-      }
-      return response;
-    },
-  });
+  const cache = new ContentCache(api.outer?.config ?? api.config);
+  const identity = cache.identity(capsule.name, path, api.scope);
+  async function load() {
+    const response = await api.response(url, {
+      headers: { "If-Match": tag }, signal: AbortSignal.timeout(transferTimeout),
+    });
+    if (response.status !== 200 || response.headers.get("ETag") !== tag ||
+        response.headers.get("X-Capsule-Commit") !== capsule.commit ||
+        response.headers.get("Content-Length") !== String(file.size)) {
+      await response.body?.cancel();
+      throw new Error("媒体原件的版本或大小已变化，请重新同步");
+    }
+    return response;
+  }
+  // The exact, authorized Git tree supplies both digests. A checkout is
+  // always an independent file, even when a Skill already fetched the media.
+  try {
+    await withTaggedStream(cache, identity, {
+      etag: tag, sha256: file.sha256, size: file.size, commit: capsule.commit,
+      mode: file.executable ? 0o755 : 0o644, scope: api.scope, load,
+    }, (_, { copyTo }) => copyTo(destination));
+  } catch (error) {
+    if (error.code === "CONTENT_INTEGRITY") throw new Error("同步原件与提交中的哈希或大小不一致", { cause: error });
+    throw error;
+  }
 }
 
 async function inventory(root) {

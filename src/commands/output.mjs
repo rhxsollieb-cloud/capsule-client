@@ -4,7 +4,7 @@ import { dirname, join, resolve } from "node:path";
 
 const receiptKeys = ["id", "name", "incarnation", "targetName", "previousName", "entry", "path", "to", "commit", "token", "mountsToken", "eventId", "operationId",
   "receipt", "baseline", "counts", "failedEntry", "exitCode", "releaseError", "dryRun", "prepared", "affected", "matches", "canApply", "blockedBy",
-  "status", "code", "error", "cacheWarnings", "warning", "alreadyMounted", "lines", "total", "nextOffset", "scanned",
+  "status", "code", "error", "cacheWarnings", "warning", "alreadyMounted", "targetPath", "lines", "total", "nextOffset", "scanned",
   "returned", "truncated", "budgetLimited", "revision", "previewId", "restoreId", "backupId", "checksum", "confirmationName", "expiresAt", "isolated"];
 const guideKeys = ["guideVersion", "scope", "topic", "title", "source", "next"];
 const preservedKeys = (value) => value.guideVersion === undefined ? receiptKeys : [...receiptKeys, ...guideKeys];
@@ -12,13 +12,17 @@ const select = (value, keys) => Object.fromEntries(keys.filter((key) => Object.h
 const encoded = (value) => JSON.stringify(value, null, 2);
 const sensitiveCommands = new Set(["user-create", "credential-create", "lease-acquire"]);
 
-function project(value, fields) {
+function project(value, fields, command) {
   if (!fields || !value || typeof value !== "object" || Array.isArray(value)) return value;
   const plan = value.prepared === true ? ["plan"] : [];
+  if (command === "put-batch") plan.push("atomic", "reviewDigest");
   if (value.prepared === true && value.plan?.operation === "rename") plan.push("affectedPositions", "blockedReasons");
   if (typeof value.previousName === "string" && Array.isArray(value.movedPositions)) plan.push("movedPositions");
   const selected = select(value, [...new Set([...preservedKeys(value), ...plan, "aliases", "targetAliases", ...fields])]);
-  const rowKeys = [...new Set(["id", "name", "path", "from", "operation", "index", ...(value.counts?.completed === undefined ? [] : ["commit", "eventId"]), ...fields])];
+  const diagnostics = ["import-batch", "edit"].includes(command)
+    ? ["status", "code", "canApply", "blockedBy", "reason", "error", "kind", "verified", "verification"]
+    : command === "put-batch" ? ["size"] : [];
+  const rowKeys = [...new Set(["id", "name", "path", "from", "operation", "index", ...(value.counts?.completed === undefined ? [] : ["commit", "eventId"]), ...diagnostics, ...fields])];
   if (Array.isArray(value.items)) selected.items = value.items.map((item) => item && typeof item === "object" ? select(item, rowKeys) : item);
   return selected;
 }
@@ -30,7 +34,7 @@ function summary(value, characters) {
     if (receipt.error.message?.length > 128) receipt.error.message = receipt.error.message.slice(0, 128) + "…";
   }
   if (typeof receipt.error === "string" && receipt.error.length > 256) receipt.error = receipt.error.slice(0, 256) + "…";
-  if (value?.result && typeof value.result === "object") receipt.result = select(value.result, ["name", "commit", "token", "eventId", "removed"]);
+  if (value?.result && typeof value.result === "object") receipt.result = select(value.result, ["name", "commit", "token", "eventId", "removed", "status", "targetPath"]);
   return { ...receipt, truncated: true, dataOmitted: true, totalCharacters: characters, hint: value?.guideVersion === undefined
     ? "结果超过输出预算，正文/记录未完整返回。用--fields或分页缩小范围、增大--max-chars，或用--out保存完整JSON；已完成的写入不能重放。"
     : "说明超过输出预算，请增大--max-chars或用--out保存完整JSON。" };
@@ -39,7 +43,7 @@ function summary(value, characters) {
 function fitSummary(value, maxChars) {
   const omitted = [];
   value.omittedFields = omitted;
-  for (const key of ["cacheWarnings", "path", "to", "entry", "targetName", "previousName", "name", "totalCharacters", "returned", "scanned", "result", "counts"]) {
+  for (const key of ["cacheWarnings", "path", "targetPath", "to", "entry", "targetName", "previousName", "name", "totalCharacters", "returned", "scanned", "result", "counts"]) {
     if (encoded(value).length <= maxChars) break;
     if (Object.hasOwn(value, key)) { delete value[key]; omitted.push(key); }
   }
@@ -126,7 +130,7 @@ export async function prepareOutput(output = {}) {
 }
 
 export async function printResult(value, { output = {}, values = {}, command } = {}, io = process) {
-  const selected = project(value, output.fields);
+  const selected = project(value, output.fields, command);
   if (output.outFile) {
     const path = resolve(output.outFile);
     const text = encoded(selected) + "\n";
@@ -150,7 +154,13 @@ export async function printResult(value, { output = {}, values = {}, command } =
       throw failure;
     }
     finally { if (directory) await rm(directory, { recursive: true, force: true }); }
-    io.stdout.write(encoded({ output: path, characters: text.length }) + "\n");
+    const receipt = { output: path, characters: text.length };
+    if (typeof value?.canApply === "boolean") {
+      receipt.canApply = value.canApply;
+      if (Array.isArray(value.items) && ["import-batch", "edit"].includes(command))
+        receipt.blockedCount = value.items.filter(item => item.status === "blocked" || item.canApply === false).length;
+    }
+    io.stdout.write(encoded(receipt) + "\n");
     return;
   }
   if (output.raw) {
@@ -164,8 +174,13 @@ export async function printResult(value, { output = {}, values = {}, command } =
     }
     if (typeof value?.body !== "string") throw new Error("此结果没有可输出的正文");
     if (value.body.length > (output.maxChars ?? 12000)) throw new Error("选定正文超过--raw输出预算，请缩小行范围或增大--max-chars；没有输出不完整正文");
-    if (command === "read" && value.lines?.truncated)
-      io.stderr.write(`当前为摘录，下一行 ${value.lines.nextLine}。需要完整文件请用 capsule get。\n`);
+    if (command === "read" && value.lines?.truncated) {
+      const next = value.lines.nextLine;
+      const hint = next == null ? "已到末尾" : `下一行 ${next}，用 --from ${next} 续读`;
+      io.stderr.write(`当前为摘录，${hint}。需要完整文件请用 capsule get 名称 [内部路径] 新文件。\n`);
+    }
+    if (command === "guide" && value.next)
+      io.stderr.write(`指南还有后续内容，续读用 guide ${value.next.topic} --from ${value.next.from} --limit ${value.next.limit} --raw。\n`);
     io.stdout.write(value.body);
     return;
   }

@@ -4,11 +4,16 @@ import { listMounts, mountCapsule } from "./mounts.mjs";
 
 async function checkParents(api, plan) {
   const previous = new Set(["/"]);
-  for (const { path } of plan) {
+  for (const [index, { path }] of plan.entries()) {
     if (!path) continue;
     const parent = posix.dirname(path);
     if (!previous.has(parent)) {
-      await listMounts(api, { path: parent, limit: 1 });
+      try { await listMounts(api, { path: parent, limit: 1 }); }
+      catch (error) {
+        error.message = `导入清单第 ${index + 1} 项无法核对父路径「${parent}」。${error.message}` +
+          (error.status === 404 ? "。若父项也在清单中，请把它排在子项之前并指定挂载 path" : "");
+        throw error;
+      }
       previous.add(parent);
     }
     previous.add(path);
@@ -39,7 +44,8 @@ async function verifyOriginal(api, saved, { entry, blobIds }) {
 function savedReceipt(saved, name) {
   if (saved?.name !== name || [saved.commit, saved.token, saved.eventId].some((value) => typeof value !== "string" || !value))
     throw Object.assign(new Error("导入回执无效"), { code: "INVALID_RESPONSE", status: 502, uncertain: true, eventId: saved?.eventId });
-  return { commit: saved.commit, token: saved.token, eventId: saved.eventId };
+  return { commit: saved.commit, token: saved.token, eventId: saved.eventId,
+    ...(saved.cacheWarnings ? { cacheWarnings: saved.cacheWarnings } : {}) };
 }
 
 export async function importBatch(api, plan, { dryRun = false, verify = false } = {}) {
@@ -73,9 +79,7 @@ export async function importBatch(api, plan, { dryRun = false, verify = false } 
       }
       if (path) {
         operation = "mount";
-        const mounted = await mountCapsule(api, { name: input.name, path });
-        if (mounted?.name !== input.name || mounted.path !== path)
-          throw Object.assign(new Error("挂载回执无效"), { code: "INVALID_RESPONSE", status: 502, uncertain: true });
+        await mountCapsule(api, { name: input.name, path });
         item.status = "mounted";
       }
     } catch (error) {

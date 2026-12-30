@@ -46,34 +46,59 @@ test("默认宽度独立，键盘调整设置并保存分隔线范围", () => {
   assert.equal(attributes.get("role"), "separator");
   assert.equal(attributes.get("aria-orientation"), "vertical");
   assert.equal(attributes.get("aria-controls"), "local-capsules");
-  assert.equal(attributes.get("aria-valuemin"), "172");
-  assert.equal(attributes.get("aria-valuemax"), "520");
+  assert.equal(attributes.get("aria-valuemin"), "0");
+  assert.equal(attributes.get("aria-valuemax"), "900");
 
   assert.equal(send(handle, "keydown", { key: "ArrowRight" }).defaultPrevented, true);
   assert.equal(styles.get(property), "246px");
   send(handle, "keydown", { key: "ArrowLeft", shiftKey: true });
   assert.equal(styles.get(property), "206px");
   send(handle, "keydown", { key: "Home" });
-  assert.equal(styles.get(property), "172px");
+  assert.equal(styles.get(property), "0px");
+  assert.equal(storage.get(preferenceKey), "0");
   send(handle, "keydown", { key: "End" });
-  assert.equal(styles.get(property), "520px");
-  assert.equal(attributes.get("aria-valuenow"), "520");
-  assert.equal(storage.get(preferenceKey), "520");
+  assert.equal(styles.get(property), "900px");
+  assert.equal(attributes.get("aria-valuenow"), "900");
+  assert.equal(storage.get(preferenceKey), "900");
   assert.equal(storage.get("capsule-navigation-widths"), '{"library":225,"native":200}');
   divider.destroy();
 });
 
-test("阶段收窄保留 iframe 空间，恢复宽度时继续使用独立偏好", () => {
+test("容器收窄时仅按实际可用宽度调整，放宽时恢复独立偏好", () => {
   const { divider, styles, storage, resize } = fixture({ savedWidth: 370 });
   assert.equal(styles.get(property), "370px");
   resize(520);
-  assert.equal(styles.get(property), "200px");
+  assert.equal(styles.get(property), "370px");
   resize(360);
-  assert.equal(styles.get(property), "144px");
-  assert.deepEqual(skillSidebarWidthRange(360), { min: 144, max: 144 });
+  assert.equal(styles.get(property), "360px");
+  assert.deepEqual(skillSidebarWidthRange(360), { min: 0, max: 360 });
+  resize(0);
+  assert.equal(styles.get(property), "0px");
   resize(900);
   assert.equal(styles.get(property), "370px");
   assert.equal(storage.get(preferenceKey), "370");
+  divider.destroy();
+});
+
+test("窄屏初始宽度随容器变化，保存的零宽度可从两侧拖回", () => {
+  const initial = fixture({ viewport: 360 });
+  assert.equal(initial.styles.get(property), "144px");
+  initial.resize(900);
+  assert.equal(initial.styles.get(property), "236px");
+  initial.divider.destroy();
+
+  const { divider, handle, owner, storage, styles } = fixture({ viewport: 360, savedWidth: 0 });
+  assert.equal(styles.get(property), "0px");
+  const drag = (from, to) => {
+    send(handle, "pointerdown", { button: 0, pointerId: 1, clientX: from });
+    send(owner, "pointerup", { pointerId: 1, clientX: to });
+  };
+  drag(0, 420);
+  assert.equal(styles.get(property), "360px");
+  drag(360, 120);
+  assert.equal(styles.get(property), "120px");
+  drag(120, -50);
+  assert.equal(storage.get(preferenceKey), "0");
   divider.destroy();
 });
 

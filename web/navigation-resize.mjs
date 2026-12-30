@@ -2,30 +2,30 @@ import { node } from "./dom.mjs";
 
 const storageKey = "capsule-navigation-widths";
 const defaults = { library: 224, native: 205 };
-const minimum = { library: 160, native: 150 };
-const maximum = { library: 480, native: 520 };
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 export function fitNavigationWidths(preferred, viewport, hasNative) {
-  const budget = Math.max(minimum.library + (hasNative ? minimum.native : 0), viewport - 260);
-  let library = clamp(preferred.library, minimum.library, Math.min(maximum.library, budget - (hasNative ? minimum.native : 0)));
-  let native = clamp(preferred.native, minimum.native, maximum.native);
-  if (hasNative) {
-    native = Math.min(native, Math.max(minimum.native, budget - library));
-    library = Math.min(library, Math.max(minimum.library, budget - native));
-  }
-  return { library: Math.round(library), native: Math.round(native) };
+  const width = Math.max(0, Math.floor(viewport));
+  // Only the initial layout scales down to keep the reader visible on small screens.
+  const initial = Math.floor(width / (hasNative ? 3 : 2));
+  const library = clamp(Math.round(preferred.library ?? Math.min(defaults.library, initial)), 0, width);
+  const native = clamp(Math.round(preferred.native ?? Math.min(defaults.native, initial)), 0, hasNative ? width - library : width);
+  return { library, native };
 }
 
 export function navigationWidthRange(side, widths, viewport, hasNative) {
-  const other = hasNative ? widths[side === "library" ? "native" : "library"] : 0;
-  return { min: minimum[side], max: Math.max(minimum[side], Math.min(maximum[side], viewport - 260 - other)) };
+  const offset = side === "native" && hasNative ? widths.library : 0;
+  return { min: 0, max: Math.max(0, Math.floor(viewport) - offset) };
 }
 
 function storedWidths() {
   let value;
   try { value = JSON.parse(localStorage.getItem(storageKey)); } catch { /* Widths work without storage. */ }
-  return Object.fromEntries(Object.entries(defaults).map(([side, fallback]) => [side, Number.isFinite(value?.[side]) && value[side] > 0 ? value[side] : fallback]));
+  const saved = {};
+  for (const side of Object.keys(defaults)) {
+    if (Number.isFinite(value?.[side]) && value[side] >= 0) saved[side] = value[side];
+  }
+  return saved;
 }
 
 export class NavigationResize {
@@ -52,7 +52,11 @@ export class NavigationResize {
       if (!this.drag || event.pointerId !== this.drag.pointerId) return;
       this.change(this.drag.side, this.drag.width + event.clientX - this.drag.x);
     };
-    this.end = (event) => { if (event.pointerId === this.drag?.pointerId) this.finish(true); };
+    this.end = (event) => {
+      if (event.pointerId !== this.drag?.pointerId) return;
+      this.move(event);
+      this.finish(true);
+    };
     this.cancel = (event) => { if (this.drag && (event.pointerId === undefined || event.pointerId === this.drag.pointerId)) this.finish(false); };
     this.resized = () => this.apply();
     window.addEventListener("resize", this.resized);
@@ -77,6 +81,7 @@ export class NavigationResize {
     for (const [side, handle] of Object.entries(this.handles)) {
       const range = navigationWidthRange(side, this.widths, this.viewport, this.hasNative);
       const left = side === "library" ? this.widths.library : this.widths.library + this.widths.native;
+      handle.dataset.shared = String(this.hasNative && this.widths.native < 12);
       handle.style.left = `${left}px`;
       handle.setAttribute("aria-valuenow", String(this.widths[side]));
       handle.setAttribute("aria-valuemin", String(range.min));
@@ -86,7 +91,7 @@ export class NavigationResize {
   }
   change(side, width) {
     const range = navigationWidthRange(side, this.widths, this.viewport, this.hasNative);
-    this.preferred[side] = clamp(width, range.min, range.max);
+    this.preferred[side] = clamp(Math.round(width), range.min, range.max);
     this.apply();
   }
   keydown(side, event) {
@@ -104,7 +109,7 @@ export class NavigationResize {
     event.preventDefault();
     this.apply();
     this.drag = { side, pointerId: event.pointerId, x: event.clientX, width: this.widths[side], preferred: { ...this.preferred } };
-    this.handles[side].focus();
+    this.handles[side].focus({ preventScroll: true });
     try { this.handles[side].setPointerCapture(event.pointerId); } catch { /* Document listeners remain active. */ }
     document.body.classList.add("navigation-resizing");
     document.addEventListener("pointermove", this.move);

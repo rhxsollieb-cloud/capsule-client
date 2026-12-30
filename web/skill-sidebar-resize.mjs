@@ -1,16 +1,10 @@
 const storageKey = "capsule-skill-sidebar-width";
 const widthProperty = "--skill-sidebar-width";
 const defaultWidth = 236;
-const minimumWidth = 172;
-const maximumWidth = 520;
-const frameWidth = 320;
 const clamp = (value, { min, max }) => Math.min(max, Math.max(min, value));
 
 export function skillSidebarWidthRange(stageWidth) {
-  const width = Math.max(0, Math.floor(stageWidth));
-  const compactWidth = Math.min(minimumWidth, Math.floor(width * 0.4));
-  const max = Math.min(maximumWidth, Math.max(compactWidth, width - frameWidth));
-  return { min: Math.min(minimumWidth, max), max };
+  return { min: 0, max: Math.max(0, Math.floor(stageWidth)) };
 }
 
 export class SkillSidebarResize {
@@ -19,10 +13,13 @@ export class SkillSidebarResize {
     this.handle = handle;
     this.document = stage.ownerDocument ?? globalThis.document;
     this.host = this.document?.defaultView ?? globalThis.window;
-    this.preferred = defaultWidth;
+    this.preferred = undefined;
     try {
-      const saved = Number(this.host?.localStorage.getItem(storageKey));
-      if (Number.isFinite(saved) && saved > 0) this.preferred = Math.round(saved);
+      const saved = this.host?.localStorage.getItem(storageKey);
+      if (saved?.trim()) {
+        const width = Number(saved);
+        if (Number.isFinite(width) && width >= 0) this.preferred = Math.round(width);
+      }
     } catch { /* The divider also works without local storage. */ }
 
     handle.tabIndex = 0;
@@ -56,8 +53,9 @@ export class SkillSidebarResize {
   }
 
   apply() {
-    this.range = skillSidebarWidthRange(this.stage.clientWidth || defaultWidth + frameWidth);
-    this.width = clamp(this.preferred, this.range);
+    this.range = skillSidebarWidthRange(this.stage.clientWidth);
+    const initial = Math.min(defaultWidth, Math.round(this.range.max * 0.4));
+    this.width = clamp(this.preferred ?? initial, this.range);
     this.stage.style.setProperty(widthProperty, `${this.width}px`);
     this.handle.setAttribute("aria-valuemin", String(this.range.min));
     this.handle.setAttribute("aria-valuemax", String(this.range.max));

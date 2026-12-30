@@ -29,6 +29,7 @@ import { importBatchCommand } from "./import-batch.mjs";
 
 import { putBatchCommand } from "./put-batch.mjs";
 import { refreshAfterWrite } from "./write-cache.mjs";
+import { createAndMount } from "../operations/create.mjs";
 
 const handlers = {
   runSpace: async (_api, { values }, { env } = {}) => {
@@ -81,7 +82,9 @@ const handlers = {
   sync: (api, args) => synchronize(api, args.positional[0]),
   run: async (api, args) => {
     const { runCapsule } = await import("../runtime/run.mjs");
-    return runCapsule(api, args.positional[0], args.runtimeArgs, { logCap: args.values["log-cap"], journalCap: args.values["journal-cap"] });
+    return runCapsule(api, args.positional[0], args.runtimeArgs, {
+      isolated: args.values.isolated, logCap: args.values["log-cap"], journalCap: args.values["journal-cap"],
+    });
   },
   journalReplay: async (api, args) => {
     const { replayProductionReceipt } = await import("../runtime/productionJournal.mjs");
@@ -114,9 +117,11 @@ export async function dispatch(args, api, context) {
       const { principal } = await adminCommand(api.outer, args, context);
       return { principal, permissions: api.scope.permissions };
     }
-    return scopedDispatch(args, api, context, nativeDispatch);
   }
-  return nativeDispatch(args, api, context);
+  const execute = () => api?.scope ? scopedDispatch(args, api, context, nativeDispatch) : nativeDispatch(args, api, context);
+  if (["create", "copy"].includes(args.command) && args.values.into !== undefined)
+    return createAndMount(api, args.positional.at(-1), args.values.into, execute);
+  return execute();
 }
 
 async function nativeDispatch(args, api, context) {

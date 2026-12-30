@@ -34,11 +34,19 @@ export function help(topic, { json = false, scope, mode } = {}) {
   if (json) return JSON.stringify(group
     ? { group: group.id, title: group.title, commands: group === internalHelp ? group.commands : group.commands.map((item) => machineCommand(commandDefinition(item.name))) }
     : { name: "capsule", helpVersion: 1, ...(mode ? { mode } : {}), ...(scope ? { scope } : {}), groups: available.map((item) => ({ id: item.id, title: item.title, commands: item.commands.map((command) => ({ name: command.name, summary: command.help.split("\n").at(-1) })) })) }, null, 2) + "\n";
-  const lines = (group ? [group] : available).map((item) => `  ${item.id.padEnd(10)} ${item.title}\n    ${item.commands.map((command) => command.name).join("  ")}`);
+  const lines = group
+    ? [`帮助组 ${group.id}（${group.title}）`, ...group.commands.flatMap((item) =>
+      item.help.split("\n").filter((line, i) => !i || line.startsWith(item.name + " ")).map(line => "  " + line))]
+    : available.map((item) => `  [${item.id}] ${item.title}\n    ${item.commands.map((command) => command.name).join("  ")}`);
+  const navigation = !group || ["capsules", "mounts", "content"].includes(group.id)
+    ? "查直属下级用 ls /父路径，按名称找路径用 where 名称。list 查全库概要，entries 列胶囊内部文件。\n" +
+      "跨文档查正文用 search /父路径 --text 关键词，查单个胶囊用 query 名称 --text 关键词。\n" +
+      "批量导入用 import-batch，修改多篇正文用 edit --prepare，上传多个附件用 put-batch，整理位置用 organize --prepare。\n" +
+      `新建下级文档用 ${prefix} create 课程笔记.md --kind markdown --into /课程。挂载已有胶囊用 mount。\n` : "";
   const modeNote = "默认 --remote 连接已配置服务。--local 使用独立的本地开发库，也可用 CAPSULE_SKILL_MODE=local 或 remote。";
   const introduction = scope
     ? "内部库按 Skill 身份隔离。用 extensions 查看已注册的类型和命令。内部 paths 和 doctor 先向当前服务核对身份。"
     : "使用 capsule --scope Skill名 命令 [参数] 操作独立的内部胶囊库。";
   const login = local || scope ? "" : "首次连接使用 capsule connection 和 capsule login，capsule me 核对身份。\n";
-  return `用法：${prefix} 命令 [参数]\n${modeNote}\n${introduction}\n版本：capsule --version\n\n${lines.join("\n\n")}\n\n使用 ${prefix} help 组或命令 查看分层帮助；追加--json取得机器声明。\n${login}${notes}\n`;
+  return `用法：${prefix} 命令 [参数]\n${navigation}执行命令时省略帮助组名。使用 ${prefix} help 组或命令 查看分层帮助，追加 --json 取得机器声明。\n${modeNote}\n${introduction}\n版本：capsule --version\n\n${lines.join(group ? "\n" : "\n\n")}\n\n${login}${notes}\n`;
 }

@@ -1,11 +1,11 @@
-import { requiredText, text, version } from "./options.mjs";
+import { flag, requiredText, text, version } from "./options.mjs";
 
 export const group = {
   id: "skills", title: "Skill 运行与开发（guide skill-sdk）",
   commands: [
   {
     name: "locate", arity: [1,1], handler: "skills", options: { original: { ...text, nonempty: true } },
-    help: "locate '复制的内部路径' [--original 新文件]\n通过 Print Seed 或品牌图文采集与对比的 CLI 核对资源。默认只返回标识、类型及原件可用性。显式指定 --original 保存原件，拒绝覆盖。",
+    help: "locate '复制的内部路径' [--original 新文件]\n核对 Print Seed、品牌图文创作台、品牌图文采集与对比的资源，或定位品牌图文任务分配表的当前表名、行列。单元格不返回正文，不支持 --original。单原件可指定 --original 保存到新文件，拒绝覆盖。",
   },
   {
     name: "dev", arity: [1,1], handler: "skills", options: {},
@@ -13,8 +13,8 @@ export const group = {
   },
   {
     name: "run", arity: [1,1], handler: "run",
-    options: { "log-cap": text, "journal-cap": { ...text, nonempty: true } },
-    help: "run 名称 [--raw] [--log-cap 数据库胶囊] [--journal-cap 生产日志数据库] -- [传给skill CLI的参数]\n同步code skill精确提交，从scripts/cli.mjs独立Node入口运行。CAPSULE_SKILL_STATE指向按服务端与cap隔离的持久本机状态，CAPSULE_TOKEN不传给skill；依赖按SKILL.md自行准备，客户端不自动安装。--raw 分别输出子程序 stdout、stderr，沿用退出码与输出预算。日志失败保留实际结果并非零退出。",
+    options: { isolated: flag, "log-cap": text, "journal-cap": { ...text, nonempty: true } },
+    help: "run 名称 [--isolated] [--raw] [--log-cap 数据库胶囊] [--journal-cap 生产日志数据库] -- [传给skill CLI的参数]\n同步 code Skill 精确提交，从 scripts/cli.mjs 独立 Node 入口运行。默认与 UI 共享 CAPSULE_SKILL_STATE。--isolated 按提交使用独立 CLI 状态，旧页面可保持打开，不复制草稿。仍使用原账号和共享远端库。CAPSULE_TOKEN 不传给 Skill。依赖按 SKILL.md 准备，客户端不自动安装。--raw 分别输出子程序 stdout、stderr，沿用退出码与输出预算。日志失败保留实际结果并非零退出。",
   },
   {
     name: "journal-replay", arity: [1,1], handler: "journalReplay",
@@ -35,6 +35,11 @@ export const group = {
     name: "skill-start", arity: [1,1], handler: "skills",
     options: {  },
     help: "skill-start 名称\n经本机工作台启动或复用 scripts/ui.mjs，回执包含 session.url。选中有前端的节点也会自动打开；纯 CLI 节点展示 SKILL.md。",
+  },
+  {
+    name: "skill-reload", arity: [1,1], handler: "skills",
+    options: {},
+    help: "skill-reload 名称\n同步并注册新提交，重启本工作台正在运行的协作页面。已是最新版本时保留原会话。CLI 无法询问页面草稿，请先保存修改。",
   },
   {
     name: "skill-stop", arity: [1,1], handler: "skills",

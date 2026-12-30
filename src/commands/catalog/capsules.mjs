@@ -6,12 +6,12 @@ export const group = {
   {
     name: "list", arity: [0,0], handler: "capsule",
     options: { "query": text, "kind": text, "limit": integer(1, 100), "offset": integer(0, 1000000) },
-    help: "list [--kind 类别] [--query 文本] [--limit 数量] [--offset 偏移]\n查询胶囊概要。单文件为text/image/audio/video/excel/word/file，目录为markdown/html/files/database/code。",
+    help: "list [--kind 类别] [--query 文本] [--limit 数量] [--offset 偏移]\n在当前库全局查询可见胶囊概要，含未挂载胶囊。查看直属下级用 ls /父路径，按名称查路径用 where 名称。单文件为text/image/audio/video/excel/word/file，目录为markdown/html/files/database/code。",
   },
   {
     name: "create", arity: [1,1], handler: "capsule",
-    options: { "description": text, "body": text, "kind": text },
-    help: "create 名称 [--kind 类别=text] [--description 简介] [--body 本地文件]\n单文件直接平铺保存，markdown/html/files/database/code拥有目录。html 将 --body 保存为 index.html，未提供时也创建入口。code自动创建SKILL.md和scripts/cli.mjs。",
+    options: { "description": text, "body": text, "kind": text, "into": text },
+    help: "create 名称 [--into 父虚拟路径] [--kind 类别=text] [--description 简介] [--body 本地文件]\n名称全库唯一，.md 原样保留，不自动添加或推断类型。markdown 正文为 README.md，html 为 index.html，code 自动创建 SKILL.md 和 scripts/cli.mjs。\n新建下级用 create 课程笔记.md --kind markdown --into /课程。--into 先核对父路径，再创建并挂载到父胶囊所有入口，根路径用 /。省略时只创建。两次写入独立，挂载失败先用 where 名称 核对，确认缺失后只补 mount，勿重复创建。",
   },
   {
     name: "import", arity: [2,2], handler: "import",
@@ -21,12 +21,12 @@ export const group = {
   {
     name: "import-batch", arity: [1,1], handler: "importBatch",
     options: { "dry-run": flag, "verify": flag },
-    help: "import-batch 清单JSON文件或- [--dry-run] [--verify]\n清单每项含file或directory、name及可选kind、description、path。html 可用单文件作为 index.html 或导入整个页面目录。按顺序导入新cap并挂载，拒绝覆盖。预演核对本机源及远端可见冲突；--verify通过HEAD核对单文件原件。失败停在当前项并保留逐项回执。",
+    help: "import-batch 清单JSON文件或- [--dry-run] [--verify]\n[{\"file\":\"价格表.txt\",\"kind\":\"text\",\"name\":\"价格表.txt\",\"path\":\"/课程/价格表.txt\"}]\n清单为 1–100 项 JSON 数组，每项含 file 或 directory、name 及可选 kind、description、path。默认 markdown，不按扩展名推断。目录型文件集合用 kind 为 files，HTML 单页或目录用 html。父路径须已存在或排在子项之前。\n--dry-run 只预演，退出码 0 表示预演完成，须核对 canApply 和逐项状态。正式导入按序创建新胶囊并按 path 挂载，拒绝覆盖。--verify 用 HEAD 核对单文件原件，目录使用归档校验。首次失败停止，保留逐项回执。",
   },
   {
     name: "copy", arity: [2,2], handler: "copy",
-    options: { "token": version },
-    help: "copy 源名称 副本名称 --token 源token\n复制源cap已保存版本为独立的新cap；只需读取源权限，非管理员可复制只读cap后编辑副本。单文件保留扩展名，不复制历史、权限或挂载，新cap默认edit。结果未知先查目标及eventId，不重放；成功后可另用mount挂载。",
+    options: { "token": version, "into": text },
+    help: "copy 源名称 副本名称 --token 源token [--into 父虚拟路径]\n复制已保存的正文和附件为独立副本。只需源读取权限，单文件保留扩展名。副本默认 edit，不继承历史、权限或挂载。\n可用 --into /父路径 在复制后挂载副本，省略时只复制。两次写入独立，结果未知先查副本及原事件。已复制时用 where 核对，确认缺失后只补 mount。",
   },
   {
     name: "stat", arity: [1,1], handler: "capsule",

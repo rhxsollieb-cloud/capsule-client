@@ -128,6 +128,9 @@ export async function performAction(api, input, { skills, lease, signal, preview
     if (!skills || typeof skills[method] !== "function") throw uiError("本机skill管理服务尚未启动，请先启动客户端界面服务", 503);
     const identity = await api.json("/api/access/me");
     const cap = await api.json(api.path(value.name));
+    if (action === "skill-reload") return skills.reload(value.name, identity.principal?.id, {
+      sessionId: value.sessionId, latestCommit: value.latestCommit ?? cap.commit,
+    });
     return skills[method](value.name, identity.principal?.id, cap);
   }
   if (action === "health") return api.json("/api/health");

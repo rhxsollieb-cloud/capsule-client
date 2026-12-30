@@ -17,6 +17,11 @@ function originalPath(kind, name, entry) {
   return name;
 }
 
+export function checkoutCandidate(api, name, entry, signal) {
+  if (api.scope && (!api.outer || api.config.home === api.outer.config.home)) return;
+  return syncedBlob(api.config, name, entry, signal);
+}
+
 // A checkout is only a candidate. Never send its local digest or trust its recorded HEAD as proof of the bytes.
 export async function syncedBlob(config, name, entry, signal) {
   if (!existsSync(databasePath(config.home))) return;
@@ -37,9 +42,11 @@ export async function syncedBlob(config, name, entry, signal) {
       if ((await lstat(file)).nlink !== 1) return;
       // Node checks for changes before each underlying Blob read, including during the later download.
       return openAsBlob(file);
-    }, { signal });
+    // Media synchronization holds this lock and may itself wait on the
+    // content entry. Skip a busy checkout instead of taking locks in reverse.
+    }, { signal, timeoutMs: 0 });
   } catch (error) {
-    if (!["ENOENT", "ENOTDIR"].includes(error.code)) throw error;
+    if (!["ENOENT", "ENOTDIR", "CACHE_BUSY"].includes(error.code)) throw error;
   }
 }
 
@@ -48,7 +55,7 @@ export async function matchesSyncedBlob(blob, headers, signal) {
   if (!strongContentTag(tag) || headers.get("Content-Length") !== String(blob.size)) return false;
   const hash = createHash(tag.length === 42 ? "sha1" : "sha256").update(`blob ${blob.size}\0`);
   for await (const chunk of blob.stream()) {
-    signal.throwIfAborted();
+    signal?.throwIfAborted();
     hash.update(chunk);
   }
   return tag === '"' + hash.digest("hex") + '"';

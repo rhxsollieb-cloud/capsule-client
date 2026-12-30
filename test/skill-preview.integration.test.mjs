@@ -200,7 +200,10 @@ test("大视频精确传输 Range，整件预览只发一次 GET，普通下载�
   calls.length = 0;
   const range = "bytes=4-6";
   assert.equal(await withSkillContentStream(cap.name, undefined, { range, expectedToken: cap.token }, res => res.text()), "aaa");
-  assert.equal(calls[0].range, range);
+  assert.deepEqual(calls.map(x => x.method), ["HEAD"]);
+  calls.length = 0;
+  assert.equal(await read(), "aaa");
+  assert.equal(calls.length, 0, "有当前提交授权的局部预览不再传输正文");
   await assert.rejects(withSkillContentStream(cap.name, undefined, { range, expectedToken: "stale" }, res => res.text()),
     { code: "CONTENT_VERSION_CHANGED" });
 });

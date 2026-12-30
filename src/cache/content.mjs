@@ -1,9 +1,12 @@
 import { capsuleName, entryPath } from "../system/paths.mjs";
-import { ContentCache, contentLimits, strongContentTag } from "./content-store.mjs";
-import { matchesSyncedBlob, syncedBlob } from "./synced-content.mjs";
+import { ContentCache, contentLimits, strongContentTag, transferTimeout } from "./content-store.mjs";
+import { boundedBytes, declaredSize, tooLarge } from "./content-bytes.mjs";
+import { retainResponse, storedBody, storedOriginal } from "./content-stream.mjs";
+import { checkoutCandidate, matchesSyncedBlob } from "./synced-content.mjs";
 import { pageEntries } from "../../web/capsule-kinds.mjs";
 
 const pagePaths = Object.values(pageEntries);
+export { boundedBytes };
 
 export function expectedContentToken(value) {
   if (value === undefined) return value;
@@ -19,42 +22,10 @@ export async function assertContentVersion(response, expectedToken) {
   throw Object.assign(new Error("原件版本已变化，请刷新正文后重试"), { status: 409, code: "CONTENT_VERSION_CHANGED" });
 }
 
-function tooLarge() { return Object.assign(new Error("原件超过本机缓冲上限，请流式下载查看"), { status: 413, code: "CONTENT_TOO_LARGE" }); }
-function declaredSize(response) {
-  const value = response.headers.get("Content-Length");
-  if (value === null) return undefined;
-  if (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) throw Object.assign(new Error("原件长度响应无效"), { status: 502, code: "INVALID_RESPONSE" });
-  return Number(value);
-}
-
-export async function boundedBytes(response, maximum, signal) {
-  if (!response.body) throw Object.assign(new Error("服务端未返回原件内容"), { status: 502 });
-  if (Number(response.headers.get("Content-Length")) > maximum) {
-    await response.body.cancel();
-    throw tooLarge();
-  }
-  const reader = response.body.getReader(), chunks = [];
-  const cancel = () => { reader.cancel(signal.reason).catch(() => {}); };
-  signal?.addEventListener("abort", cancel, { once: true });
-  let size = 0;
-  try {
-    while (true) {
-      signal?.throwIfAborted();
-      const { value, done } = await reader.read();
-      signal?.throwIfAborted();
-      if (done) break;
-      size += value.byteLength;
-      if (size > maximum) { await reader.cancel(); throw tooLarge(); }
-      chunks.push(Buffer.from(value));
-    }
-  } finally { signal?.removeEventListener("abort", cancel); reader.releaseLock(); }
-  return Buffer.concat(chunks, size);
-}
-
-function localResponse(response, bytes) {
+function localResponse(response, bytes, size = bytes.size ?? bytes.length) {
   const headers = new Headers(response.headers);
   headers.delete("Content-Encoding"); headers.delete("Content-Range");
-  headers.set("Content-Length", String(bytes.size ?? bytes.length));
+  headers.set("Content-Length", String(size));
   if (!headers.has("Content-Type")) headers.set("Content-Type", "application/octet-stream");
   return new Response(bytes, { status: 200, headers });
 }
@@ -73,12 +44,14 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
   const read = async () => {
     signal?.throwIfAborted();
     const path = api.path(name, "content", { entry });
-    const deadline = AbortSignal.timeout(30 * 60 * 1000);
+    const deadline = AbortSignal.timeout(transferTimeout);
     const transfer = signal ? AbortSignal.any([signal, deadline]) : deadline;
     let stored = identity;
     let existing = await cache?.read(identity, maxBytes, { signal, commit: previewCommit });
     // An entry may have been evicted while the writer waited for this lock.
     if (refreshOnly && !existing) return;
+    if (cache && !existing && allowStreaming)
+      existing = await storedOriginal(cache, identity, { signal, previewCommit, minimum: maxBytes + 1 });
     if (cache && !existing && (entry === undefined || pagePaths.includes(entry))) {
       // A possible alias is only a candidate. The requested URL must confirm its ETag.
       for (const alias of entry === undefined ? pagePaths : [undefined]) {
@@ -91,23 +64,24 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     // for this exact commit. Downloads and write refreshes always revalidate.
     if (previewCommit && existing?.verified && expectedToken === undefined && !refreshOnly) {
       const headers = { ETag: existing.etag, "X-Capsule-Commit": previewCommit };
-      return { response: localResponse({ headers }, existing.bytes), cacheHit: true, cached: true };
+      return { response: localResponse({ headers }, await storedBody(existing)), cacheHit: true, cached: true };
     }
-    // Scoped Git reuse requires a separate home bound by the scope client.
-    const ownCheckout = !api.scope || (api.outer && api.config.home !== api.outer.config.home);
-    if (ownCheckout && cache && allowStreaming) {
-      const blob = await syncedBlob(api.config, name, entry, transfer);
-      if (blob) {
+    if (cache && (!existing || allowStreaming)) {
+      const blob = existing?.path ? undefined : await checkoutCandidate(api, name, entry, transfer);
+      if (blob || existing?.path) {
         const head = await api.response(path, { method: "HEAD", signal: transfer });
         await assertContentVersion(head, expectedToken);
-        if (existing && head.headers.get("ETag") === existing.etag) {
+        if (existing && head.headers.get("ETag") === existing.etag &&
+            declaredSize(head) === (existing.bytes?.length ?? existing.size)) {
           if (previewCommit) await cache.bindVersion(identity, head, { signal, stored });
-          return { response: localResponse(head, existing.bytes), cacheHit: true, cached: true };
+          return { response: localResponse(head, await storedBody(existing)), cacheHit: true, cached: true };
         }
-        if (await matchesSyncedBlob(blob, head.headers, transfer)) {
-          if (previewCommit && blob.size <= maxBytes && head.headers.get("X-Capsule-Commit") === previewCommit) {
+        if (blob && await matchesSyncedBlob(blob, head.headers, transfer)) {
+          if (!allowStreaming && blob.size > maxBytes) throw tooLarge();
+          const commit = head.headers.get("X-Capsule-Commit");
+          if (blob.size <= maxBytes && (!previewCommit || commit === previewCommit)) {
             const bytes = Buffer.from(await blob.arrayBuffer());
-            const cached = await cache.publish(identity, bytes, head.headers.get("ETag"), { signal, commit: previewCommit });
+            const cached = await cache.publish(identity, bytes, head.headers.get("ETag"), { signal, commit });
             return { response: localResponse(head, bytes), cacheHit: true, cached };
           }
           return { response: localResponse(head, blob), cacheHit: true, cached: true };
@@ -123,15 +97,20 @@ export async function revalidatedContent(api, name, entry, { maxBytes = contentL
     if (response.status === 304) {
       if (!existing || response.headers.get("ETag") !== existing.etag) throw Object.assign(new Error("原件条件响应与缓存版本不一致"), { status: 502, code: "INVALID_RESPONSE" });
       if (previewCommit) await cache.bindVersion(identity, response, { signal, stored });
-      return { response: localResponse(response, existing.bytes), cacheHit: true, cached: true };
+      return { response: localResponse(response, await storedBody(existing)), cacheHit: true, cached: true };
     }
     let size;
     try { size = declaredSize(response); } catch (error) { await response.body?.cancel(); throw error; }
+    const etag = response.headers.get("ETag"), commit = response.headers.get("X-Capsule-Commit");
+    if (allowStreaming && cache && size > maxBytes && size <= contentLimits.streamBytes &&
+        response.status === 200 && response.body && strongContentTag(etag) && commit) {
+      const local = await retainResponse(cache, identity, response, { size, etag, commit }, transfer);
+      if (local) return { response: localResponse(response, local.body, size), cacheHit: false, cached: local.cached };
+    }
     if (size === undefined || size > maxBytes) {
       if (allowStreaming) return { response, cacheHit: false, cached: false };
       if (size > maxBytes) { await response.body?.cancel(); throw tooLarge(); }
     }
-    const etag = response.headers.get("ETag");
     if (refreshOnly && !strongContentTag(etag)) {
       await response.body?.cancel();
       return cache.discard(identity, { signal });

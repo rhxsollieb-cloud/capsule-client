@@ -40,7 +40,12 @@ export const positionMount = (api, path, { signal } = {}) =>
   api.json(api.query("/api/mounts/position", { path: virtualPath(path, { root: false }) }), "GET", undefined, {}, { signal });
 export function mountCapsule(api, input) {
   const value = { name: capsuleName(input.name), path: virtualPath(input.path, { root: false }) };
-  return mutation(() => api.json("/api/mounts", "POST", value), "挂载");
+  return mutation(async () => {
+    const mounted = await api.json("/api/mounts", "POST", value);
+    if (mounted?.name !== value.name || mounted.path !== value.path)
+      throw Object.assign(new Error("挂载回执无效，请用 where 核对实际位置"), { code: "INVALID_RESPONSE", status: 502, uncertain: true });
+    return mounted;
+  }, "挂载");
 }
 export function moveMount(api, input) {
   const value = { path: virtualPath(input.path, { root: false }), to: virtualPath(input.to, { root: false }), token: token(input.token) };

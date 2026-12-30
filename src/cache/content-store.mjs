@@ -10,6 +10,7 @@ import { cacheFiles, directoryStamp, invalidCache as invalid } from "./content-l
 import { fingerprint, hotContent } from "./content-hot.mjs";
 
 export { contentLimits };
+export const transferTimeout = 30 * 60 * 1000;
 // Absolute paths cannot be requested as native capsule entries.
 export const derivedEntry = "/derived";
 export const strongContentTag = (value) => typeof value === "string" && /^"[a-f0-9]{40}(?:[a-f0-9]{24})?"$/.test(value);
@@ -29,7 +30,8 @@ function schema(database) {
   database.exec(`CREATE TABLE IF NOT EXISTS content_cache (
     cache_key TEXT PRIMARY KEY, server_url TEXT NOT NULL, name TEXT NOT NULL, entry TEXT NOT NULL,
     etag TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, file TEXT NOT NULL, last_used INTEGER NOT NULL
-  ); CREATE INDEX IF NOT EXISTS content_cache_lru ON content_cache(last_used);`);
+  ); CREATE INDEX IF NOT EXISTS content_cache_lru ON content_cache(last_used);
+    CREATE INDEX IF NOT EXISTS content_cache_tag ON content_cache(server_url,etag);`);
 }
 
 function tick(database) {
@@ -53,9 +55,9 @@ export class ContentCache {
     return { key, name, entry: entry ?? "", file: key + ".bin" };
   }
   async prepare() { directory(this.root); directory(join(this.root, "files")); directory(join(this.root, "locks")); }
-  async entry(identity, operation, { signal } = {}) {
+  async entry(identity, operation, { signal, onWait } = {}) {
     await this.prepare();
-    return withCacheLock(join(this.root, "locks", identity.key + ".lock"), operation, { signal });
+    return withCacheLock(join(this.root, "locks", identity.key + ".lock"), operation, { signal, onWait, timeoutMs: transferTimeout });
   }
   async exclusive(operation, { signal } = {}) {
     await this.prepare();
@@ -148,7 +150,7 @@ export class ContentCache {
             row.last_used < Date.now() - 15_000 || (etag && row.etag !== etag) || (sha256 && row.sha256 !== sha256)) return;
         this.files = cacheFiles(this.root, budget(db));
         const file = this.path(row);
-        if (inspectStream && sha256 && !commit && row.size > this.hot.maxEntrySize)
+        if (inspectStream && (sha256 || etag) && !commit && row.size > this.hot.maxEntrySize)
           return inspectStream(db, file, row);
         const hot = this.hot.get(file);
         if (!hot || hot.digest !== row.sha256 || hot.etag !== row.etag || hot.bytes.length !== row.size ||

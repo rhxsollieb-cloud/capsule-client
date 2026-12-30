@@ -438,9 +438,108 @@ test("Workspace背景load和stat轮询保留Skill闭包、iframe和新版本提�
   assert.equal(workspace.skillView, view);
   assert.equal(view.stage.children[0], frame);
   assert.equal(view.status.updateAvailable, true);
-  assert.match(view.notice.textContent, /服务端已有新提交/);
+  assert.match(view.updateText.textContent, /Skill 有新版本/);
+  assert.equal(view.updateBar.parentNode, view.wrapper);
+  assert.equal(view.updateButton.textContent, "更新并重载");
   assert.equal(calls.filter((input) => input.action === "skill-status").length, 3);
   assert.equal(calls.some((input) => ["skill-start", "skill-stop"].includes(input.action)), false);
+});
+
+test("新版提示允许一键重载，先检查草稿，重复点击仅发送一次，同址新会话也更换 iframe", async (t) => {
+  let status = { ...running, session: { ...running.session, id: "old" }, updateAvailable: true, latestCommit: "commit-2" };
+  let finish;
+  const { container, options, calls, receive } = fixture(t, input => input.action === "skill-reload"
+    ? new Promise(resolve => { finish = resolve; }) : status);
+  const view = new SkillView(container, cap(), options);
+  t.after(() => view.destroy());
+  await settled();
+  const frame = view.stage.firstChild;
+  for (const onLoad of frame.listeners.load) onLoad();
+  receive(frame, { type: "declare", version: 1, methods: ["locate", "prepare-leave"] });
+  receive(frame, { type: "state", dirty: true });
+  assert.match(view.updateText.textContent, /本机 commit-1 → 服务端 commit-2/);
+  const reply = allowed => {
+    const request = frame.messages.at(-1).message;
+    assert.equal(request.method, "prepare-leave");
+    assert.deepEqual(request.params, { reason: "close" });
+    receive(frame, { type: "response", id: request.id, result: { allowed } });
+  };
+  const denied = view.updateButton.click();
+  reply(false);
+  await denied;
+  assert.equal(view.stage.firstChild, frame);
+  assert.ok(calls.every(input => input.action === "skill-status"));
+  const approved = command(view, "更新并重载").action();
+  receive(frame, { type: "state", dirty: false });
+  reply(true);
+  await settled();
+  assert.equal(view.updateButton.disabled, true);
+  assert.equal(view.stage.inert, true);
+  await view.updateButton.click();
+  assert.deepEqual(calls.filter(input => input.action !== "skill-status"), [
+    { action: "skill-reload", name: "工具", sessionId: "old", latestCommit: "commit-2" },
+  ]);
+  status = { ...running, commit: "commit-2", session: { ...running.session, id: "new" } };
+  finish(status);
+  await approved;
+  await settled();
+  assert.notEqual(view.stage.firstChild, frame);
+  assert.equal(view.stage.firstChild.src, running.session.url);
+  assert.equal(view.stage.inert, false);
+  assert.equal(view.updateBar.parentNode, null);
+  assert.equal(command(view, "更新并重载"), undefined);
+  assert.equal(view.controlsInfo().state, "clean");
+});
+
+test("重载失败保留旧页面和错误，其他工作台与未知会话只提示处理位置", async (t) => {
+  let status = { ...running, updateAvailable: true, latestCommit: "commit-2", latestHasUI: false };
+  const { container, options, calls } = fixture(t, input => input.action === "skill-reload"
+    ? Response.json({ error: "本机工作目录有修改" }, { status: 409 }) : status);
+  const view = new SkillView(container, cap(), options);
+  t.after(() => view.destroy());
+  await settled();
+  const frame = view.stage.firstChild;
+  assert.equal(view.updateButton.textContent, "关闭并更新");
+  await view.updateButton.click();
+  await settled();
+  assert.equal(view.stage.firstChild, frame);
+  assert.match(view.notice.textContent, /本机工作目录有修改/);
+  assert.equal(view.updateButton.disabled, false);
+  assert.equal(view.stage.inert, false);
+  status = { ...status, peer: true, session: { ...running.session, ownerPort: 5185 } };
+  await view.refresh();
+  assert.match(view.updateText.textContent, /5185/);
+  assert.ok(view.updateButton.classList.contains("hidden"));
+  await view.updateButton.click();
+  status = { ...status, state: "unknown", peer: false };
+  await view.refresh();
+  assert.ok(view.updateButton.classList.contains("hidden"));
+  await view.updateButton.click();
+  assert.equal(calls.filter(input => input.action === "skill-reload").length, 1);
+});
+
+test("其他窗口重载时保留有草稿的旧页面，解除草稿后再接入新会话", async (t) => {
+  let status = { ...running, session: { ...running.session, id: "old" } };
+  const { container, options, calls, receive, errors } = fixture(t, () => status);
+  const view = new SkillView(container, cap(), options);
+  t.after(() => view.destroy());
+  await settled();
+  const frame = view.stage.firstChild;
+  for (const onLoad of frame.listeners.load) onLoad();
+  receive(frame, { type: "declare", version: 1, methods: ["locate"] });
+  receive(frame, { type: "state", dirty: true });
+  status = { ...running, commit: "commit-2", session: { ...running.session, id: "new" } };
+  await view.refresh();
+  assert.match(view.updateText.textContent, /请先备份/);
+  await view.updateButton.click();
+  assert.match(errors[0].message, /保存当前修改/);
+  assert.equal(view.stage.firstChild, frame);
+  assert.equal(view.hasDirty(), true);
+  receive(frame, { type: "state", dirty: false });
+  await view.updateButton.click();
+  assert.notEqual(view.stage.firstChild, frame);
+  assert.equal(view.updateBar.parentNode, null);
+  assert.ok(calls.every(input => input.action === "skill-status"));
 });
 
 test("未保存 Skill 由当前 iframe 阻止跨节点和源码导航，允许后才卸载", async (t) => {
@@ -611,4 +710,28 @@ test("另一个本机工作台持有页面时直接嵌入，收起与轮询都�
   await command(view,"显示协作页面").action();
   assert.equal(view.stage.children[0].src,running.session.url);
   assert.ok(calls.every(x=>x.action==="skill-status"));
+});
+
+test("只声明 locate 的表格可在 iframe 就绪前接收定位，不占用内部侧栏", async (t) => {
+  const { container, options, receive, errors } = fixture(t, () => running);
+  const view = new SkillView(container, cap("品牌图文任务分配表"), options);
+  t.after(() => view.destroy());
+  const key = "任务分配表/R10C5-成品图片@main.10.5";
+  view.locate(key);
+  await settled();
+  const frame = view.stage.children[0];
+  assert.equal(frame.allow, "clipboard-write 'src'");
+  for (const onLoad of frame.listeners.load) onLoad();
+  receive(frame, { type: "declare", version: 1, methods: ["locate"] });
+  assert.deepEqual(view.stage.children, [frame]);
+  const request = frame.messages.at(-1).message;
+  assert.equal(request.method, "locate");
+  assert.deepEqual(request.params, { key });
+  receive(frame, { type: "response", id: request.id, result: { key } });
+  await settled();
+  assert.deepEqual(errors, []);
+  view.locate(key);
+  receive(frame, { type: "response", id: frame.messages.at(-1).message.id, error: "原行已删除" });
+  await settled();
+  assert.equal(errors[0].message, "原行已删除");
 });

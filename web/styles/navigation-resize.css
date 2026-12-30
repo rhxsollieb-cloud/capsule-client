@@ -3,6 +3,9 @@
 .navigation-resizer:hover::after, .navigation-resizer:focus-visible::after { width: 2px; background: var(--text); }
 .navigation-resizer:focus-visible { outline: 1px solid var(--text); outline-offset: -2px; }
 .workspace:not(.has-native) .navigation-resizer[data-side="native"], .workspace.library-collapsed .navigation-resizer { display: none; }
+/* Keep both handles reachable when the inner column is narrower than their hit areas. */
+.navigation-resizer[data-shared="true"][data-side="library"] { bottom: 50%; }
+.navigation-resizer[data-shared="true"][data-side="native"] { top: 50%; }
 .navigation-resizing, .navigation-resizing * { cursor: col-resize !important; user-select: none !important; }
 .navigation-resizing iframe { pointer-events: none; }
 @media (pointer: coarse) { .navigation-resizer { width: 12px; margin-left: -6px; }.navigation-resizer::after { left: 5px; } }

@@ -15,7 +15,9 @@ const path = gallery + "::/" + image;
 test("侧栏按钮和菜单只复制全局名称和受限标识，不回落到隐私路径", () => {
   for (const [skillName, locationKey] of [
     ["Print Seed", id], ["Print Seed", id + "~" + id + "@1234567890abcdef"],
-    [gallery, image], [gallery, "shop-1234567890abcdef"], [gallery, image.replace("-G14", "")],
+    ["品牌图文创作台", id], ["品牌图文创作台", id + "~" + id + "@1234567890abcdef"],
+    [gallery, "link-fe0123456789abcd"],
+    [gallery, image], [gallery, image.replace("-G14", "-S01")], [gallery, "shop-1234567890abcdef"], [gallery, image.replace("-G14", "")],
   ]) {
     const copied = [];
     const item = { path: "/商家/私密", name: "标题", locationKey };
@@ -27,6 +29,9 @@ test("侧栏按钮和菜单只复制全局名称和受限标识，不回落到�
     assert.deepEqual(parseSkillLocation(copied[0]), { name: skillName, key: locationKey });
   }
   assert.throws(() => copiedPath(gallery, { path: "/123" }));
+  for (const key of ["link-", "link-123456", "link-fe0123456789abcd/images", "link-fe0123456789abcd@123"]) {
+    assert.throws(() => parseSkillLocation(gallery + "::/" + key));
+  }
   assert.equal(copiedPath("普通工具", { path: "/abc" }), "/abc");
 });
 
@@ -78,4 +83,24 @@ test("定位店铺时页面清除旧商品选中态，仍能选中店铺", async
   await sidebar.locate("shop-1234567890abcdef");
   assert.equal(sidebar.tree.selected, target);
   assert.equal(sidebar.folderSelected, true);
+});
+
+test("产品出图表路径仅回传当前坐标，拒绝伪造路径和单原件下载", async () => {
+  const skill = "品牌图文任务分配表";
+  const key = "任务分配表/R10C5-成品图片@main.10.5";
+  const path = skill + "::/" + key;
+  const cell = { key, kind: "cell", sheet: "新表名", row: 9, column: 4, columnName: "定稿图" };
+  const found = await locateSkill({}, path, undefined, async (_, name, args) => {
+    assert.equal(name, skill);
+    assert.deepEqual(args, ["locate", key]);
+    return { exitCode: 0, stdout: JSON.stringify({ ...cell, text: "草稿", token: "私有" }) };
+  });
+  assert.deepEqual(found, { skill, hasOriginal: false, ...cell });
+  assert.equal(parseSkillLocation(path.replace("main", id)).name, skill);
+  for (const invalid of [path.replace("R10", "R0"), path.replace("main", "../main"), path + "\n--out", path + ".1"])
+    assert.throws(() => parseSkillLocation(invalid));
+  await assert.rejects(locateSkill({}, path, "file", () => assert.fail()), /单元格/);
+  await assert.rejects(locateSkill({}, path, undefined, async () => ({
+    exitCode: 0, stdout: JSON.stringify({ ...cell, row: 0 }),
+  })), /回执/);
 });

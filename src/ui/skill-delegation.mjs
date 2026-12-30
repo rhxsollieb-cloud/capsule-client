@@ -4,6 +4,7 @@ import { uiError } from "./errors.mjs";
 
 export const skillActionFields = Object.freeze({
   "skill-register": ["name"],
+  "skill-reload": ["name", "sessionId", "latestCommit"],
   "skill-status": ["name"],
   "skill-start": ["name"],
   "skill-stop": ["name"],

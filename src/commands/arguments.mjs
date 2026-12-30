@@ -1,4 +1,4 @@
-import { commandDefinition, optionDefinitions } from "./catalog.mjs";
+import { commandDefinition, groups, optionDefinitions } from "./catalog.mjs";
 import { validateValues } from "./validation.mjs";
 import { internalHelp } from "./catalog/internal.mjs";
 import { splitScope } from "./scope.mjs";
@@ -48,6 +48,15 @@ export function parseArguments(argv, { scoped = false } = {}) {
   }
   const [command = "help", ...rest] = argv;
   if (["help", "--help", "-h"].includes(command)) return parseHelp(rest);
+  const group = groups.find((item) => item.id === command);
+  if (group) {
+    if (["--help", "-h"].includes(rest[0])) return parseHelp([command, ...rest.slice(1)]);
+    const entry = group.commands.find((item) => item.name === rest[0]);
+    const usage = entry ? `请直接使用 capsule ${entry.name}。` : "";
+    const hint = group.id === "mounts" ? "查看下级用 ls /父路径，挂载已有胶囊用 mount 名称 完整路径。" :
+      group.id === "capsules" ? "查看下级用 ls /父路径。" : "";
+    throw Object.assign(new Error(`${command} 是帮助组。${usage}${hint}查看用法请用 capsule help ${command}`), { code: "CLI_UNKNOWN_COMMAND" });
+  }
   const internal = scoped && internalHelp.commands.find(item => item.name === command);
   const definition = internal || commandDefinition(command);
   const definitions = internal ? internal.options : optionDefinitions(command);
@@ -86,6 +95,8 @@ export function parseArguments(argv, { scoped = false } = {}) {
   if (helpRequested) return { command: "help", topic: command, ...(helpJson ? { helpJson: true } : {}) };
   if (helpJson) throw new Error("命令 " + command + " 的--json仅与--help一起使用");
   const [min, max] = definition.arity;
+  if (command === "list" && positional[0]?.startsWith("/"))
+    throw new Error("查看直属下级用 ls /父路径，搜索整棵子树用 search /父路径。list 查询全库概要");
   if (positional.length < min || positional.length > max)
     throw new Error(`命令 ${command} 需要 ${min === max ? min : `${min}–${max}`} 个位置参数`);
   const output = presentation(values);

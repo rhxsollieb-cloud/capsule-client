@@ -1,12 +1,22 @@
 import { action, readText } from "./api.mjs";
-import { node, replace, shortCommit } from "./dom.mjs";
+import { button, node, replace, shortCommit } from "./dom.mjs";
 import { renderMarkdown } from "./markdown.mjs";
 import { canEdit } from "./permissions.mjs";
 import { withEditLease } from "./edit-lease.mjs";
 import { connectSkillCapsules } from "./skill-capsule-channel.mjs";
 import { SkillCapsules } from "./skill-capsules.mjs";
+import { taskBoard } from "./skill-location.mjs";
 
 const states = { unregistered: "尚未注册到本机", registered: "已注册 · 未启动", starting: "正在启动", running: "协作页面运行中", stopping: "正在关闭", stopped: "协作页面已关闭", failed: "协作页面启动失败", unknown: "上次会话待核对" };
+
+function availableUpdate(status) {
+  if (!status?.updateAvailable || status.needsConversion || status.serverError || status.peer) return null;
+  if (status.state === "running") return { label: status.latestHasUI === false ? "关闭并更新" : "更新并重载", operation: "skill-reload" };
+  if (["registered", "stopped", "failed"].includes(status.state))
+    return (status.latestHasUI ?? status.hasUI) ? { label: "更新并启动", operation: "skill-start" }
+      : { label: "更新本机版本", operation: "skill-register" };
+  return null;
+}
 
 function connectFrameTheme(frame, origin) {
   const root = document.documentElement;
@@ -29,6 +39,11 @@ export class SkillView {
     this.request = 0;
     this.wrapper = node("div", "skill-view");
     this.notice = node("p", "skill-notice hidden");
+    this.updateBar = node("div", "skill-update");
+    this.updateText = node("span");
+    this.updateText.setAttribute("role", "status");
+    this.updateButton = button("", () => this.applyUpdate(), "button primary");
+    this.updateBar.append(this.updateText, this.updateButton);
     this.stage = node("div", "skill-stage");
     this.wrapper.append(this.notice, this.stage);
     replace(container, this.wrapper);
@@ -61,6 +76,16 @@ export class SkillView {
   }
   locate(key) {
     clearTimeout(this.locationTimer);
+    if (!this.capsules && this.frameMethods?.includes("locate")) {
+      this.pendingLocation = null;
+      const channel = this.capsuleChannel;
+      void channel.request("locate", { key }).then((result) => {
+        if (result?.key !== key) throw new Error("未能确认目标位置，请重新复制路径");
+      }).catch((error) => {
+        if (this.active() && this.capsuleChannel === channel) this.onError(error);
+      });
+      return;
+    }
     if (!this.capsules) {
       this.pendingLocation = key;
       this.locationTimer = setTimeout(() => {
@@ -89,6 +114,10 @@ export class SkillView {
     this.disconnectFrameTheme?.();
     this.disconnectFrameTheme = null;
     this.frameUrl = null;
+    this.frameSessionId = null;
+  }
+  matchesFrame(status) {
+    return status.state === "running" && this.frameUrl === status.session?.url && this.frameSessionId === status.session?.id;
   }
   async refresh(cap = this.cap) {
     this.cap = cap;
@@ -99,6 +128,12 @@ export class SkillView {
     try {
       const status = await action("skill-status", { name: cap.name });
       if (!this.active() || request !== this.request) return;
+      // A CLI or another tab can replace the process while this frame still holds drafts.
+      if (this.hasDirty() && this.frameUrl && !this.matchesFrame(status)) {
+        this.pendingStatus = status;
+        this.notifyControls();
+        return;
+      }
       const first = !this.opened;
       this.opened = true;
       if (first && !status.needsConversion && !status.serverError &&
@@ -116,29 +151,65 @@ export class SkillView {
     this.notice.className = `skill-notice${error ? " error-message" : ""}${text ? "" : " hidden"}`;
     this.notifyControls();
   }
+  async applyUpdate() {
+    if (!this.active() || this.busy) return;
+    if (this.pendingStatus) {
+      try {
+        if (await this.prepareLeave("close") && this.active() && this.pendingStatus) this.render(this.pendingStatus);
+      } catch (error) { if (this.active()) this.onError(error); }
+      return;
+    }
+    const update = availableUpdate(this.status);
+    if (update) return this.perform(update.operation);
+  }
+  showUpdate() {
+    const status = this.status;
+    if (!this.pendingStatus && (!status?.updateAvailable || status.needsConversion || status.serverError)) {
+      this.updateBar.remove();
+      return;
+    }
+    const update = this.pendingStatus ? { label: "载入当前版本" } : availableUpdate(status);
+    const version = `本机 ${shortCommit(status.commit)} → 服务端 ${shortCommit(status.latestCommit)}`;
+    const hint = status.peer ? `请在本机端口 ${status.session.ownerPort} 的工作台更新。`
+      : status.latestHasUI === false && status.state === "running" ? "新版仅提供 CLI，更新会关闭当前页面。"
+      : status.state === "running" ? "更新会重启协作页面，请先保存修改。" : "";
+    const text = this.pendingStatus ? "协作会话已在别处更换或关闭。已保留当前页面，请先备份未保存的修改。"
+      : `Skill 有新版本 · ${version}  ${hint}`.trim();
+    if (this.updateText.textContent !== text) this.updateText.textContent = text;
+    this.updateButton.classList.toggle("hidden", !update);
+    this.updateButton.disabled = Boolean(this.busy);
+    this.updateButton.textContent = this.busy && this.operation === update?.operation ? "更新中…" : update?.label || "";
+    if (!this.updateBar.parentNode) this.wrapper.insertBefore(this.updateBar, this.wrapper.firstChild);
+  }
   render(status) {
+    this.pendingStatus = null;
+    if (!status.peer) this.foldPeer = false;
     this.status = status;
     const text = status.needsConversion ? "此代码尚未整理为 Skill。转换会保留原代码，并建立 SKILL.md 和独立 CLI。"
-      : status.updateAvailable ? "服务端已有新提交；当前页面继续使用已注册版本，关闭后再注册新版本。"
       : this.operationError || status.serverError || status.session?.error ||
       (status.state === "unknown" ? "无法确认上次本机会话，请在原工作台关闭页面后，通过标题菜单重新启动。" : status.lastSession?.error)
       || "";
     this.message(text, Boolean(this.operationError || status.serverError || status.session?.error));
     const url = status.state === "running" && !this.foldPeer ? status.session?.url : null;
-    if (url && this.frameUrl !== url) {
+    if (url && !this.matchesFrame(status)) {
       this.releaseFrame();
       const frame = node("iframe", "skill-frame");
+      if (this.cap.name === taskBoard) frame.allow = "clipboard-write 'src'";
       this.disconnectFrameTheme = connectFrameTheme(frame, new URL(url).origin);
       frame.src = url;
       frame.title = `${this.cap.name} · 本机协作页面`;
       frame.referrerPolicy = "no-referrer";
       this.frameUrl = url;
+      this.frameSessionId = status.session.id;
       const current = () => this.active() && this.capsuleChannel === channel;
       const channel = connectSkillCapsules(frame, {
         onDeclare: (declared, { methods, views } = {}) => {
           if (!current()) return;
           this.frameMethods = declared ? methods : null;
           if (!declared) { this.hideCapsules(); this.setFrameDirty(false); }
+          else if (methods?.includes("locate") && !methods.includes("ls") && !methods.includes("list")) {
+            if (this.pendingLocation) this.locate(this.pendingLocation);
+          }
           else if (!this.capsules) {
             this.capsules = new SkillCapsules(this.stage, frame, channel, { onError: this.onError, onCopyPath: this.onCopyPath,
               skillName: this.cap.name, onInspect: this.onInspect, methods, views, notice: this.notice });
@@ -162,7 +233,11 @@ export class SkillView {
       this.loadManual();
     }
   }
-  notifyControls() { if (this.active()) this.onControlsChanged?.(); }
+  notifyControls() {
+    if (!this.active()) return;
+    this.showUpdate();
+    this.onControlsChanged?.();
+  }
   canRegister(status) {
     return status && ["unregistered", "registered", "stopped", "failed"].includes(status.state)
       && !status.needsConversion && !status.serverError && (!status.registered || status.updateAvailable);
@@ -176,6 +251,7 @@ export class SkillView {
   }
   controlsInfo() {
     if (!this.active()) return null;
+    if (this.pendingStatus) return { state: "dirty", statusText: "协作会话已变化", detail: this.updateText.textContent };
     const status = this.status;
     const running = ["running", "starting", "stopping"].includes(status?.state);
     const busy = Boolean(this.busy);
@@ -183,7 +259,7 @@ export class SkillView {
     let state = "clean", statusText = "";
     if (busy) {
       state = "loading";
-      statusText = { "skill-register": "注册中", "skill-start": "启动中", "skill-stop": "关闭中", "convert-skill": "转换中" }[this.operation] || "处理中";
+      statusText = { "skill-reload": "更新中", "skill-register": "注册中", "skill-start": "启动中", "skill-stop": "关闭中", "convert-skill": "转换中" }[this.operation] || "处理中";
     } else if (this.messageError || status?.state === "failed") { state = "error"; statusText = status?.state === "failed" ? "启动失败" : "本机异常"; }
     else if (!status || ["starting", "stopping"].includes(status.state)) { state = "loading"; statusText = status ? states[status.state] : "读取本机状态"; }
     else if (this.hasDirty()) { state = "dirty"; statusText = "有未保存的修改"; }
@@ -191,8 +267,10 @@ export class SkillView {
       state = "warning";
       statusText = status.needsConversion ? "待转换" : status.updateAvailable ? "有新版本" : "会话待核对";
     }
+    const update = availableUpdate(status);
     const moreItems = [
-      status && (status.latestHasUI ?? status.hasUI) && !running && status.state !== "unknown" && !status.needsConversion && { label: "启动协作页面", icon: "play", disabled: busy, action: current(() => this.perform("skill-start")) },
+      update && { label: update.label, icon: "refresh", disabled: busy, action: current(() => this.applyUpdate()) },
+      !update && status && (status.latestHasUI ?? status.hasUI) && !running && status.state !== "unknown" && !status.needsConversion && { label: "启动协作页面", icon: "play", disabled: busy, action: current(() => this.perform("skill-start")) },
       status?.peer && { label: this.foldPeer ? "显示协作页面" : "收起协作页面", icon: this.foldPeer ? "play" : "close", action: current(() => this.togglePeer()) },
       !status?.peer && (running || status?.state === "unknown") && { label: status.state === "unknown" ? "核对旧会话" : "关闭协作页面", icon: "close", disabled: busy, action: current(() => this.perform("skill-stop")) },
       { label: "运行 Skill CLI", icon: "terminal", disabled: busy, action: current(() => this.onRun(this.cap)) },
@@ -239,11 +317,16 @@ export class SkillView {
     finally { this.readingManual = false; }
   }
   async perform(operation) {
-    if (this.busy || !this.active()) return;
+    if (this.busy || this.pendingStatus || !this.active()) return;
     if (operation === "convert-skill" && !canEdit(this.cap)) { this.message("当前身份没有该 cap 的修改权限", true); return; }
-    if (operation === "skill-stop") {
-      try { if (!await this.prepareLeave("close") || this.busy || !this.active()) return; }
+    const reload = operation === "skill-reload";
+    const status = this.status;
+    if (reload && availableUpdate(status)?.operation !== operation) return;
+    if (operation === "skill-stop" || reload) {
+      try { if (!await this.prepareLeave("close") || this.busy || this.pendingStatus || !this.active()) return; }
       catch (error) { if (this.active()) this.onError(error); return; }
+      if (reload && (status.session.id !== this.status.session?.id || status.latestCommit !== this.status.latestCommit ||
+          availableUpdate(this.status)?.operation !== operation)) return;
     }
     this.request++;
     this.refreshing = false;
@@ -251,13 +334,20 @@ export class SkillView {
     this.busy = true;
     this.operation = operation;
     this.operationError = null;
+    if (reload) this.stage.inert = true;
     this.notifyControls();
     try {
       const fields = { name: this.cap.name, ...(operation === "convert-skill" ? { token: this.cap.token } : {}) };
+      if (reload) Object.assign(fields, { sessionId: status.session.id, latestCommit: status.latestCommit });
       const result = operation === "convert-skill" ? await withEditLease(this.cap.name, "content", (lease) => action(operation, fields, { lease })) : await action(operation, fields);
       if (operation === "convert-skill") this.onSaved(result);
       else if (this.active()) this.render(result);
     } catch (error) { if (this.active()) { this.operationError = error.message; this.message(error.message, true); this.onError(error); } }
-    finally { this.busy = false; this.operation = null; if (this.active()) { this.notifyControls(); this.refresh(); } }
+    finally {
+      if (reload) this.stage.inert = false;
+      this.busy = false;
+      this.operation = null;
+      if (this.active()) { this.notifyControls(); this.refresh(); }
+    }
   }
 }
