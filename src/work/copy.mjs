@@ -3,15 +3,16 @@ import { authorize, checkGrant, checkLogin, getHead, revoke, versionEvent } from
 import { enqueue, localEntry, maxBytes, nativeEntry, prepare, snapshot } from "./changes.mjs";
 import { active, first, invalid, issue, jobRow, spaceRow, stale, transaction } from "./store.mjs";
 
-export async function original(api, row, entry, token = row.token) {
-  const { response } = await revalidatedContent(api, row.name, entry || undefined, { expectedToken: token, allowStreaming: true });
+export async function original(api, row, entry, token = row.token, report) {
+  const { response, cacheHit } = await revalidatedContent(api, row.name, entry || undefined, { expectedToken: token, allowStreaming: true });
+  report?.(cacheHit ? "cache" : "network");
   return boundedBytes(response, maxBytes);
 }
 
 export async function read(api, user, input, metadata = false) {
   const prior = await authorize(api, user, input, { fresh: input.fresh === true });
   const entry = metadata ? null : nativeEntry(prior, input.entry);
-  function load(db, bytes) {
+  function load(db, bytes, source) {
     checkLogin(api);
     const row = checkGrant(db, user, spaceRow(db, prior.space));
     const current = snapshot(db, row);
@@ -19,23 +20,23 @@ export async function read(api, user, input, metadata = false) {
     if (metadata) return current;
     const result = localEntry(db, row.space, entry);
     if (result?.bytes === null) return { ...current, deleted: true };
-    if (result) return { ...current, bytes: Buffer.from(result.bytes) };
+    if (result) return { ...current, bytes: Buffer.from(result.bytes), ...(input.reportSource && { source: "cache" }) };
     if (!bytes) return;
     if (row.token !== prior.token) throw stale();
     db.prepare("INSERT INTO work_base VALUES(?,?,?)").run(row.space, entry, bytes);
-    return { ...current, bytes };
+    return { ...current, bytes, ...(input.reportSource && { source }) };
   }
   const local = await transaction(user.home, db => load(db), false);
   if (local) return local;
-  let bytes;
-  try { bytes = await original(api, prior, entry); }
+  let bytes, source;
+  try { bytes = await original(api, prior, entry, prior.token, value => { source = value; }); }
   catch (error) {
     // A missing entry alone is not a missing Cap.
     if (error.status === 401 || error.status === 403) await revoke(user, prior.space, error);
     if (error.status === 404) await authorize(api, user, input, { online: true });
     throw error;
   }
-  return transaction(user.home, db => load(db, bytes));
+  return transaction(user.home, db => load(db, bytes, source));
 }
 
 export async function submit(api, user, input) {

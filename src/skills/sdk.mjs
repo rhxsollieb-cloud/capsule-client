@@ -13,6 +13,7 @@ import { skillRegistry } from "./extensions.mjs";
 
 export { runTransfer } from "../../web/transfer-hooks.mjs";
 export { createSkillClient } from "./client.mjs";
+export { listenSkillUI } from "./ui-listener.mjs";
 
 export async function openSkill({ env = process.env, hooks = [] } = {}) {
   const name = env.CAPSULE_SKILL_SCOPE || env.CAPSULE_SKILL_NAME;

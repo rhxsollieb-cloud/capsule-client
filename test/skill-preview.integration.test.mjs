@@ -126,6 +126,10 @@ test("Skill 原有回环路由只返回已登记媒体，预览地址绑定版�
   assert.equal(response.headers.get("Content-Type"), "image/jpeg");
   assert.equal(response.headers.get("X-Capsule-Token"), null);
   assert.equal(await response.text(), "hello");
+  const tag = response.headers.get("ETag");
+  assert.ok(tag);
+  assert.match(response.headers.get("Cache-Control"), /must-revalidate/u);
+  assert.equal((await get(path, { "If-None-Match": tag })).status, 304);
   calls.length = 0;
   const part = await get(path, { Range: "bytes=1-2" });
   assert.equal(part.status, 206);
@@ -134,7 +138,7 @@ test("Skill 原有回环路由只返回已登记媒体，预览地址绑定版�
   await application.capsules.update(a.name, { token: a.token, description: "改版" });
   client.invalidate();
   assert.notEqual(await client.previewUrl(a.name), path);
-  assert.equal((await get(path)).status, 409);
+  assert.equal((await get(path, { "If-None-Match": tag })).status, 409);
   process.env.CAPSULE_TOKEN = "other";
   assert.equal((await get(path)).status, 409);
   assert.equal((await get(path)).status, 404);

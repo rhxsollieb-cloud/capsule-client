@@ -8,6 +8,7 @@ import { withCacheLock } from "./lock.mjs";
 import { budget, contentLimits, diskSpace, initializeBudget, relievePressure, trim } from "./content-budget.mjs";
 import { cacheFiles, directoryStamp, invalidCache as invalid } from "./content-location.mjs";
 import { fingerprint, hotContent } from "./content-hot.mjs";
+import { historicHosts } from "./scope-identity.mjs";
 
 export { contentLimits };
 export const transferTimeout = 30 * 60 * 1000;
@@ -31,6 +32,7 @@ function schema(database) {
     cache_key TEXT PRIMARY KEY, server_url TEXT NOT NULL, name TEXT NOT NULL, entry TEXT NOT NULL,
     etag TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT NOT NULL, file TEXT NOT NULL, last_used INTEGER NOT NULL
   ); CREATE INDEX IF NOT EXISTS content_cache_lru ON content_cache(last_used);
+    CREATE INDEX IF NOT EXISTS content_cache_path ON content_cache(server_url,name,entry);
     CREATE INDEX IF NOT EXISTS content_cache_tag ON content_cache(server_url,etag);`);
 }
 
@@ -48,11 +50,27 @@ export class ContentCache {
     this.files = join(this.root, "files");
   }
   identity(name, entry, scope) {
-    // Preserve existing outer keys. Scoped locks and files must distinguish
-    // hosts and each new library created under the same host name.
-    const origin = scope ? [this.config.serverUrl, scope.prefix, scope.incarnation] : [this.config.serverUrl];
+    const origin = scope ? [this.config.serverUrl, scope.stableContent ? "library-v2" : scope.prefix, scope.incarnation]
+      : [this.config.serverUrl];
     const key = hash(JSON.stringify([...origin, name, entry ?? null]));
-    return { key, name, entry: entry ?? "", file: key + ".bin" };
+    return { key, name, entry: entry ?? "", file: key + ".bin", ...(scope?.stableContent && { scope }) };
+  }
+  // Keep old files in place for running clients. Only new writes use v2.
+  // Resolve legacy bytes under the index lock, never copy old authorizations.
+  legacyKeys(db, identity, hosts = historicHosts(db, this.config.serverUrl, identity.scope.incarnation)) {
+    const { name, entry, scope } = identity;
+    const prefixes = [scope.prefix, ...Array.from(hosts, host => "/api/scopes/" + encodeURIComponent(host))];
+    return new Set(prefixes.map(prefix => this.identity(name, entry || undefined, { prefix, incarnation: scope.incarnation }).key));
+  }
+  lookup(db, identity, { etag, sha256 } = {}) {
+    const exact = db.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
+    const matches = row => (!etag || row.etag === etag) && (!sha256 || row.sha256 === sha256);
+    if (!identity.scope || (exact && matches(exact))) return exact;
+    const rows = db.prepare(`SELECT * FROM content_cache WHERE server_url=? AND name=? AND entry=?
+      ORDER BY last_used DESC`).all(this.config.serverUrl, identity.name, identity.entry);
+    if (!rows.length) return;
+    const candidates = this.legacyKeys(db, identity);
+    return rows.find(row => candidates.has(row.cache_key) && matches(row));
   }
   async prepare() { directory(this.root); directory(join(this.root, "files")); directory(join(this.root, "locks")); }
   async entry(identity, operation, { signal, onWait } = {}) {
@@ -121,11 +139,17 @@ export class ContentCache {
   }
   async entries(name, { signal, scope } = {}) {
     if (!existsSync(this.root)) return [];
-    return this.index((database) => database.prepare(
-      "SELECT cache_key, entry FROM content_cache WHERE server_url=? AND name=?",
-    ).all(this.config.serverUrl, name)
-      .filter(row => row.cache_key === this.identity(name, row.entry || undefined, scope).key)
-      .map(({ entry }) => entry || undefined), { signal, fallback: [] });
+    return this.index(database => {
+      const entries = new Set();
+      const hosts = scope?.stableContent && historicHosts(database, this.config.serverUrl, scope.incarnation);
+      for (const row of database.prepare("SELECT cache_key, entry FROM content_cache WHERE server_url=? AND name=?")
+        .iterate(this.config.serverUrl, name)) {
+        const identity = this.identity(name, row.entry || undefined, scope);
+        if (row.cache_key === identity.key || (hosts && this.legacyKeys(database, identity, hosts).has(row.cache_key)))
+          entries.add(row.entry || undefined);
+      }
+      return [...entries];
+    }, { signal, fallback: [] });
   }
   // Called under the entry lock. Never remove a file supplied by a caller.
   async discard(identity, { signal } = {}) {
@@ -145,7 +169,7 @@ export class ContentCache {
         existsSync(this.moving)) return;
     try {
       return await withClientDatabase(this.config.home, db => {
-        const row = db.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
+        const row = this.lookup(db, identity, { etag, sha256 });
         if (!row || row.name !== identity.name || row.entry !== identity.entry || row.server_url !== this.config.serverUrl ||
             row.last_used < Date.now() - 15_000 || (etag && row.etag !== etag) || (sha256 && row.sha256 !== sha256)) return;
         this.files = cacheFiles(this.root, budget(db));
@@ -154,7 +178,7 @@ export class ContentCache {
           return inspectStream(db, file, row);
         const hot = this.hot.get(file);
         if (!hot || hot.digest !== row.sha256 || hot.etag !== row.etag || hot.bytes.length !== row.size ||
-            (commit && !matchesSource(db, row, commit))) return;
+            (commit && !matchesSource(db, row, commit, identity.key))) return;
         const info = lstatSync(file, { bigint: true });
         if (info.isFile() && !info.isSymbolicLink() && hot.stamp === fingerprint(info))
           return { bytes: Buffer.from(hot.bytes), etag: row.etag, verified: true };
@@ -165,7 +189,7 @@ export class ContentCache {
   }
   async read(identity, maximum, { signal, commit, bindingKey = identity.key, sha256 } = {}) {
     return this.index((database) => {
-      const row = database.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
+      const row = this.lookup(database, identity, { sha256 });
       if (!row) return undefined;
       const file = this.path(row);
       if (row.server_url !== this.config.serverUrl || row.name !== identity.name || row.entry !== identity.entry) throw invalid();
@@ -194,12 +218,12 @@ export class ContentCache {
         }
       } catch (error) { if (error.code !== "ENOENT") throw error; }
       if (!bytes || bytes.length !== row.size || (!fromMemory && (hash(bytes) !== row.sha256 || !matchesContentTag(bytes, row.etag)))) {
-        this.remove(row); database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(identity.key);
+        this.remove(row); database.prepare("DELETE FROM content_cache WHERE cache_key=?").run(row.cache_key);
         return undefined;
       }
       if (bytes.length <= this.hot.maxEntrySize && this.hot.peek(file)?.stamp !== stamp)
         this.hot.set(file, { stamp, digest: row.sha256, etag: row.etag, bytes: Buffer.from(bytes) });
-      this.touch(database, identity);
+      this.touch(database, { key: row.cache_key });
       return { bytes, etag: row.etag, ...(commit ? { verified: matchesSource(database, row, commit, bindingKey) } : {}) };
     }, { signal });
   }
@@ -211,7 +235,7 @@ export class ContentCache {
     const commit = response.headers.get("X-Capsule-Commit");
     if (!commit) return;
     await this.index(db => {
-      const row = db.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(stored.key);
+      const row = this.lookup(db, stored, { etag: response.headers.get("ETag") });
       if (row && row.etag === response.headers.get("ETag") && !matchesSource(db, row, commit, identity.key))
         rememberSource(db, identity.key, commit, row);
     }, { signal });

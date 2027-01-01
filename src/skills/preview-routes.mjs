@@ -7,6 +7,7 @@ import { mediaType } from "../operations/media-types.mjs";
 import { browserReadSignal } from "../ui/read-signal.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { stale } from "./preview-pages.mjs";
+import { strongContentTag } from "../cache/content-store.mjs";
 
 const extraTypes = new Map([
   [".bmp", "image/bmp"], [".m4v", "video/mp4"], [".aac", "audio/aac"], [".opus", "audio/ogg"],
@@ -50,6 +51,16 @@ export function previewRoutes(session) {
           "Content-Type": type, "X-Content-Type-Options": "nosniff",
           "Cross-Origin-Resource-Policy": "same-origin", "Referrer-Policy": "no-referrer",
         };
+        // Only the current authorized representation can validate a browser copy.
+        const tag = source.headers.get("ETag");
+        if (!range && source.status === 200 && strongContentTag(tag)) {
+          headers["Cache-Control"] = "private, no-cache, must-revalidate";
+          headers.ETag = tag;
+          if (request.headers["if-none-match"] === tag) {
+            await source.body?.cancel();
+            return response.writeHead(304, headers).end();
+          }
+        }
         for (const key of ["accept-ranges", "content-length", "content-range"]) {
           if (source.headers.has(key)) headers[key] = source.headers.get(key);
         }

@@ -67,15 +67,16 @@ function verified(db, identity, meta, fileId, save = false) {
 
 async function cached(cache, identity, { sha256, etag, signal, previewCommit, minimum = 0 }) {
   const record = await cache.index(db => {
-    const row = db.prepare("SELECT * FROM content_cache WHERE cache_key=?").get(identity.key);
+    const row = cache.lookup(db, identity, { etag, sha256 });
     if (!row || row.size < minimum || (etag && row.etag !== etag) || (sha256 && row.sha256 !== sha256)) return;
     if (row.name !== identity.name || row.entry !== identity.entry || row.server_url !== cache.config.serverUrl) throw invalidCache();
     if (row.size <= Math.min(cache.hot.maxEntrySize, cache.limits.fileBytes)) return { small: true, sha256: row.sha256 };
     const path = cache.path(row);
     const id = fileStamp(path, row.size);
-    cache.touch(db, identity);
-    return { path, id, row, checked: verified(db, identity, row, id),
-      bound: Boolean(previewCommit && matchesSource(db, row, previewCommit)) };
+    const stored = { key: row.cache_key };
+    cache.touch(db, stored);
+    return { path, id, row, checked: verified(db, stored, row, id),
+      bound: Boolean(previewCommit && matchesSource(db, row, previewCommit, identity.key)) };
   }, { signal });
   if (!record) return;
   if (record.small) return cache.read(identity, cache.hot.maxEntrySize, { sha256: record.sha256, signal });
@@ -84,7 +85,7 @@ async function cached(cache, identity, { sha256, etag, signal, previewCommit, mi
     if (await verifyStoredFile(path, row, { signal }) !== id) throw integrity();
     await cache.index(db => {
       if (cache.files === dirname(path) && fileStamp(path, row.size) === id)
-        verified(db, identity, row, id, true);
+        verified(db, { key: row.cache_key }, row, id, true);
     }, { signal });
   }
   return { path, id, size: row.size, etag: row.etag, verified: record.bound };
@@ -115,7 +116,7 @@ export async function storedOriginal(cache, identity, options) {
       .iterate(cache.config.serverUrl, etag)) {
       if (row.cache_key === identity.key || row.entry === derivedEntry) continue;
       const other = cache.identity(row.name, row.entry || undefined, scope);
-      if (other.key === row.cache_key) return other;
+      if (other.key === row.cache_key || (other.scope && cache.legacyKeys(db, other).has(row.cache_key))) return other;
     }
   }, { signal });
   if (!candidate) return;
@@ -253,7 +254,7 @@ async function useStream(cache, identity, options, consume) {
   function inspectStream(db, path, row) {
     try {
       const id = fileStamp(path, row.size);
-      if (verified(db, identity, row, id)) return { path, id, size: row.size, etag: row.etag };
+      if (verified(db, { key: row.cache_key }, row, id)) return { path, id, size: row.size, etag: row.etag };
     } catch (error) {
       if (error.code !== "CONTENT_INTEGRITY") throw error;
     }

@@ -102,6 +102,16 @@ run每次从精确提交创建独立运行work，不复用注册UI工作区中�
 
 选中有前端的 Skill 节点或调用 skill-start 时执行 scripts/ui.mjs，前端自托管在独立回环端口，框架、页面路由和其本机API由Skill自己维护。客户端不为Skill生成固定表单，也不把知识库HTTP入口复制进页面。
 
+需要跨重载复用浏览器缓存的 Skill 可以在创建 HTTP 服务后调用 SDK 的 `listenSkillUI`。传入当前内部库的工作副本上下文。函数只在本机回环地址监听，在当前 Skill 状态目录按用户和内部库身份记住端口。端口被占用或不可用时自动申请新端口。使用返回的实际地址报告就绪。
+
+```js
+const { createSkillClient, listenSkillUI } = await import(process.env.CAPSULE_SKILL_SDK);
+const client = createSkillClient({ scope: process.env.CAPSULE_SKILL_NAME });
+const url = await listenSkillUI(server, await client.work.context());
+```
+
+入口页面与写接口仍应使用独立会话及 `no-store`。静态模块可使用内容摘要作为 ETag，响应设置 `private, no-cache` 并支持条件请求。SDK 的 `servePreview` 对带强 ETag 的完整预览在权限与版本核验通过后支持 304。媒体片段保留 Range 语义。调用 `work.read` 时传入 `reportSource: true` 可从带字节的结果读取 `source`，`cache` 表示使用本机副本，`network` 表示获取了远端正文。
+
 启动器收到CAPSULE_SKILL_STATE、CAPSULE_SKILL_NAME、CAPSULE_SKILL_COMMIT及CAPSULE_SKILL_READY_FD。开始监听后向该文件描述符写一行JSON：
 
 ```js

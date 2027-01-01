@@ -3,6 +3,7 @@ import { lstat } from "node:fs/promises";
 import { join } from "node:path";
 import { capsuleName } from "../system/paths.mjs";
 import { ApiClient } from "./client.mjs";
+import { knownScope, rememberScope } from "../cache/scope-identity.mjs";
 
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const invalid = (message) => Object.assign(new Error(message), { code: "INVALID_SCOPE", status: 400 });
@@ -34,13 +35,16 @@ export async function readScope(api, name, expected) {
     throw invalid("服务端返回的宿主或内部库身份无效");
   if (expected !== undefined && expected !== result.incarnation)
     throw Object.assign(new Error("宿主或内部库身份已变化，请重新核对"), { code: "SCOPE_CHANGED", status: 409 });
+  await rememberScope(api.config, name, result.incarnation);
   return result;
 }
 
-async function bindScope(outer, info) {
+async function bindScope(outer, info, confirmed = true) {
   if (outer.scope) throw invalid("不能在已有内部库中递归打开另一个作用域");
-  const scope = Object.freeze({ ...info, prefix: prefix(info.name) });
+  const scope = { ...info, prefix: prefix(info.name) };
   const home = await scopeHome(outer.config, scope);
+  Object.defineProperty(scope, "stableContent", { value: confirmed || await knownScope(outer.config, info) });
+  Object.freeze(scope);
   const api = new ApiClient({ ...outer.config, scope, home }, outer.fetcher);
   Object.defineProperty(api, "outer", { value: outer });
   return api;
@@ -51,7 +55,7 @@ async function bindScope(outer, info) {
 export async function scopedApi(api, name, expected) {
   const incarnation = expected === undefined ? (await readScope(api, name)).incarnation : expected;
   checkIncarnation(incarnation);
-  return bindScope(api, { name, incarnation });
+  return bindScope(api, { name, incarnation }, expected === undefined);
 }
 
 export async function createScopedClient(config, skill, fetcher = fetch, expected) {
