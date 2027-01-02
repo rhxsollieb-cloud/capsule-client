@@ -4,7 +4,8 @@ import { bodyEntries, directoryKinds } from "../../web/capsule-kinds.mjs";
 import { checkGrant } from "./access.mjs";
 import { active, digest, first, invalid, issue, jobRow, key, latest, spaceRow, stale } from "./store.mjs";
 
-export const maxBytes = 64 * 1024 ** 2;
+export const maxBytes = 128 * 1024 ** 2;
+const maxGroupBytes = 256 * 1024 ** 2;
 export function nativeEntry(row, value) {
   if (!directoryKinds.has(row.kind)) {
     if (value !== undefined && value !== row.name) throw invalid("单文件只能访问自身");
@@ -25,7 +26,10 @@ export function prepare(row, input) {
   let size = 0;
   const parts = changes.map(change => {
     if (!change || typeof change !== "object" || Object.keys(change).some(field =>
-      !["entry","text","bytes","base64","delete"].includes(field))) throw invalid("变更包含未知字段");
+      !["entry","text","bytes","base64","delete","retain"].includes(field))) throw invalid("变更包含未知字段");
+    const { retain = true } = change;
+    if (typeof retain !== "boolean" || !retain && change.delete === true)
+      throw invalid("retain 需为布尔值，删除操作必须保留删除标记");
     const entry = nativeEntry(row, change.entry);
     if (seen.has(entry)) throw invalid("一次提交不可重复操作同一路径");
     seen.add(entry);
@@ -39,13 +43,17 @@ export function prepare(row, input) {
     else if (change.delete === true && entry && entry !== bodyEntries[row.kind]) bytes = null;
     else throw invalid("原件内容或删除路径无效");
     size += bytes?.length ?? 0;
-    if (bytes?.length > maxBytes || size > 4 * maxBytes) throw invalid("工作原件最多 64 MiB，单组最多 256 MiB");
-    return { entry, bytes };
+    if (bytes?.length > maxBytes || size > maxGroupBytes) throw invalid("工作原件最多 128 MiB，单组最多 256 MiB");
+    return { entry, bytes, retain };
   });
   if (mergeKey !== null && (typeof mergeKey !== "string" || !mergeKey || mergeKey.length > 256 ||
       parts.length !== 1 || !parts[0].bytes || after.length)) throw invalid("仅无额外依赖的单个替换快照可声明合并键");
-  return { revision, parts, mergeKey, id: requestId, after,
-    fingerprint: key(row.space, revision, mergeKey, after, parts.map(p => [p.entry, p.bytes && digest(p.bytes)])) };
+  // Keep default request fingerprints stable across client upgrades.
+  const files = parts.map(({ entry, bytes, retain }) => {
+    const hash = bytes && digest(bytes);
+    return retain ? [entry, hash] : [entry, hash, false];
+  });
+  return { revision, parts, mergeKey, id: requestId, after, fingerprint: key(row.space, revision, mergeKey, after, files) };
 }
 
 export const version = id => "local:" + id;
@@ -84,8 +92,8 @@ export function enqueue(db, user, space, change) {
   db.prepare(`INSERT INTO work_jobs(id,space,fingerprint,previous,initial_token,initial_head,merge_key,state,created,total,due)
     VALUES(?,?,?,?,?,?,?,'queued',?,?,?)`).run(id, space, fingerprint, revision, row.token, row.head, mergeKey, Date.now(), parts.length,
       mergeKey ? Date.now() + 250 : 0);
-  const insert = db.prepare("INSERT INTO work_parts(id,pos,entry,bytes) VALUES(?,?,?,?)");
-  parts.forEach(({ entry, bytes }, pos) => insert.run(id, pos, entry, bytes));
+  const insert = db.prepare("INSERT INTO work_parts(id,pos,entry,bytes,retain) VALUES(?,?,?,?,?)");
+  parts.forEach(({ entry, bytes, retain }, pos) => insert.run(id, pos, entry, bytes, +retain));
   db.prepare("UPDATE work_spaces SET revision=? WHERE space=?").run(version(id), space);
   return receipt(jobRow(db, id));
 }

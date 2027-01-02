@@ -114,7 +114,7 @@ export async function versionEvent(api, name, commit) {
   return value.eventId;
 }
 
-export async function authorize(api, user, input, { fresh = false, online = false } = {}) {
+export async function authorize(api, user, input, { fresh = false, online = false, retryRead = false } = {}) {
   checkLogin(api);
   const t = target(api, user, input);
   const now = Date.now();
@@ -139,9 +139,12 @@ export async function authorize(api, user, input, { fresh = false, online = fals
     throw error;
   }
   checkLogin(api);
-  return transaction(t.home, db => {
+  const authorized = await transaction(t.home, db => {
     const current = spaceRow(db, t.space);
-    if (current?.token !== prior?.token) throw stale();
+    if (current?.token !== prior?.token) {
+      if (retryRead && prior?.revision.startsWith("local:") && current?.revision === prior.revision) return;
+      throw stale();
+    }
     const dirty = current && first(db, t.space);
     const expires = Math.min(t.expires, now + lifetime);
     if (dirty || prior?.token === head.token) {
@@ -155,4 +158,10 @@ export async function authorize(api, user, input, { fresh = false, online = fals
     }
     return checkGrant(db, t, spaceRow(db, t.space));
   });
+  if (authorized) return authorized;
+  // Retry only the metadata query, before any mutation. Never apply the old
+  // grant over a newer token or switch to an intervening local edit.
+  const updated = await authorize(api, user, input, { fresh: true, online });
+  if (updated.revision !== prior.revision) throw stale();
+  return updated;
 }

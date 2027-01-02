@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { boundedBytes, revalidatedContent } from "../cache/content.mjs";
 import { authorize, checkGrant, checkLogin, getHead, revoke, versionEvent } from "./access.mjs";
 import { enqueue, localEntry, maxBytes, nativeEntry, prepare, snapshot } from "./changes.mjs";
@@ -10,37 +11,61 @@ export async function original(api, row, entry, token = row.token, report) {
 }
 
 export async function read(api, user, input, metadata = false) {
-  const prior = await authorize(api, user, input, { fresh: input.fresh === true });
+  const { localOnly = false, retain = true } = input;
+  if (typeof localOnly !== "boolean" || typeof retain !== "boolean") throw invalid("localOnly 和 retain 需为布尔值");
+  const prior = await authorize(api, user, input, { fresh: input.fresh === true, retryRead: true });
   const entry = metadata ? null : nativeEntry(prior, input.entry);
-  function load(db, bytes, source) {
+  function checked(db) {
     checkLogin(api);
     const row = checkGrant(db, user, spaceRow(db, prior.space));
+    if (row.revision !== prior.revision) throw stale();
+    return row;
+  }
+  function load(db, token, bytes, source) {
+    const row = checked(db);
     const current = snapshot(db, row);
     if (input.revision !== undefined && input.revision !== current.revision && input.revision !== row.revision) throw stale();
     if (metadata) return current;
     const result = localEntry(db, row.space, entry);
     if (result?.bytes === null) return { ...current, deleted: true };
     if (result) return { ...current, bytes: Buffer.from(result.bytes), ...(input.reportSource && { source: "cache" }) };
+    if (localOnly) return { ...current, notLocal: true };
     if (!bytes) return;
-    if (row.token !== prior.token) throw stale();
-    db.prepare("INSERT INTO work_base VALUES(?,?,?)").run(row.space, entry, bytes);
+    if (row.token !== token) throw stale();
+    if (retain) db.prepare("INSERT INTO work_base VALUES(?,?,?)").run(row.space, entry, bytes);
     return { ...current, bytes, ...(input.reportSource && { source }) };
   }
   const local = await transaction(user.home, db => load(db), false);
   if (local) return local;
-  let bytes, source;
-  try { bytes = await original(api, prior, entry, prior.token, value => { source = value; }); }
-  catch (error) {
-    // A missing entry alone is not a missing Cap.
-    if (error.status === 401 || error.status === 403) await revoke(user, prior.space, error);
-    if (error.status === 404) await authorize(api, user, input, { online: true });
-    throw error;
+  let token = prior.token;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      let source;
+      const bytes = await original(api, prior, entry, token, value => { source = value; });
+      return await transaction(user.home, db => load(db, token, bytes, source), retain);
+    } catch (error) {
+      // A missing entry alone is not a missing Cap.
+      if (error.status === 401 || error.status === 403) await revoke(user, prior.space, error);
+      if (error.status === 404) await authorize(api, user, input, { online: true });
+      if (attempt >= 3 || !prior.revision.startsWith("local:") ||
+          !["CONTENT_VERSION_CHANGED", "WORK_CHANGED"].includes(error.code)) throw error;
+      // Only an accepted local receipt can advance the token without changing
+      // lastRevision. A response may arrive just before its SQLite commit.
+      for (let poll = 0; ; poll++) {
+        const current = await transaction(user.home, db => snapshot(db, checked(db)), false);
+        if (current.token !== token) {
+          token = current.token;
+          break;
+        }
+        if (poll >= 5 || current.state !== "sending") throw error;
+        await delay(25);
+      }
+    }
   }
-  return transaction(user.home, db => load(db, bytes, source));
 }
 
 export async function submit(api, user, input) {
-  const row = await authorize(api, user, input);
+  const row = await authorize(api, user, input, { retryRead: true });
   const change = prepare(row, input);
   checkLogin(api);
   return transaction(user.home, db => enqueue(db, user, row.space, change));

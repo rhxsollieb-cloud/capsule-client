@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { scopedApi } from "../api/scope.mjs";
 import { seedUploads } from "../cache/content-seed.mjs";
+import { contentLimits, transferTimeout } from "../cache/content-store.mjs";
 import { checkGrant, checkLogin, getHead, lifetime, network, revoke, root, versionEvent } from "./access.mjs";
 import { active, denied, invalid, issue, jobRow, spaceRow, transaction } from "./store.mjs";
 import { original } from "./copy.mjs";
@@ -34,14 +35,35 @@ function claim(db, user, api, { all, concurrency, force, seen }) {
   return { job, row: spaceRow(db, job.space), part, query, claim };
 }
 
-async function write(api, row, part) {
-  const response = await api.response(api.path(row.name, "content", { entry: part.entry || undefined }), {
-    method: part.bytes === null ? "DELETE" : "PUT",
-    headers: { "If-Match": row.token, "Content-Type": "application/octet-stream" },
-    body: part.bytes ?? undefined,
-  });
-  try { return await response.json(); }
-  catch { throw unknown(); }
+async function write(api, row, part, owned) {
+  const large = part.bytes?.length > contentLimits.fileBytes;
+  const headers = { "If-Match": row.token, "Content-Type": "application/octet-stream" };
+  const request = { method: part.bytes === null ? "DELETE" : "PUT", headers, body: part.bytes ?? undefined };
+  let heartbeat;
+  if (large) {
+    // A slow upload can outlive the claim. Renew only while still its owner,
+    // leaving normal crash recovery at 45 seconds, never a second PUT.
+    const lost = new AbortController();
+    const renew = () => owned(db => db.prepare("UPDATE work_jobs SET deadline=? WHERE id=? AND state='sending'")
+      .run(Date.now() + claimMs, part.id).changes);
+    heartbeat = setInterval(() => {
+      renew().then(ok => { if (!ok) lost.abort(); }, error => lost.abort(error));
+    }, claimMs / 3);
+    heartbeat.unref();
+    request.signal = AbortSignal.any([lost.signal, AbortSignal.timeout(transferTimeout)]);
+    headers["Content-Length"] = String(part.bytes.length);
+    request.duplex = "half";
+    request.body = (async function* () {
+      const chunk = 256 * 1024;
+      for (let offset = 0; offset < part.bytes.length; offset += chunk)
+        yield part.bytes.subarray(offset, offset + chunk);
+    })();
+  }
+  try {
+    const response = await api.response(api.path(row.name, "content", { entry: part.entry || undefined }), request);
+    try { return await response.json(); }
+    catch { throw unknown(); }
+  } finally { clearInterval(heartbeat); }
 }
 
 async function reconcile(api, row, part, head) {
@@ -72,12 +94,13 @@ function confirm(db, task, saved) {
   db.prepare("UPDATE work_parts SET event=?,actual=?,result_token=? WHERE id=? AND pos=?")
     .run(eventId, commit, token, job.id, part.pos);
   db.prepare("UPDATE work_spaces SET token=?,head=?,anchor=? WHERE space=?").run(token, commit, eventId, row.space);
-  db.prepare("INSERT OR REPLACE INTO work_base VALUES(?,?,?)").run(row.space, part.entry, part.bytes);
+  if (part.retain === 0) db.prepare("DELETE FROM work_base WHERE space=? AND entry=?").run(row.space, part.entry);
+  else db.prepare("INSERT OR REPLACE INTO work_base VALUES(?,?,?)").run(row.space, part.entry, part.bytes);
   const complete = job.done + 1 === job.total;
   db.prepare(`UPDATE work_jobs SET state=?,done=done+1,attempts=0,code=NULL,due=0,deadline=0,claim=NULL,
     actual=?,result_token=?,event=? WHERE id=?`).run(complete ? "confirmed" : "queued",
       complete ? commit : null, complete ? token : null, complete ? eventId : null, job.id);
-  // The current bytes now live in work_base, the receipt chain stays queryable.
+  // All parts stay recoverable until the entire group has a receipt.
   if (complete) db.prepare("UPDATE work_parts SET bytes=NULL WHERE id=?").run(job.id);
 }
 
@@ -125,7 +148,7 @@ async function processPart(api, user, task) {
       return true;
     })) return;
     sending = !query;
-    const result = query ? await reconcile(api, row, part, head) : await write(api, row, part);
+    const result = query ? await reconcile(api, row, part, head) : await write(api, row, part, owned);
     if (result?.name !== row.name || !result.commit || !result.token || !result.eventId ||
         result.token === row.token || part.event && result.eventId !== part.event) throw unknown();
     const accepted = await owned(db => {
@@ -147,7 +170,8 @@ async function processPart(api, user, task) {
   // Publish the same revalidatable candidate as an ordinary upload. This
   // happens strictly after the receipt transaction and outside its retry path.
   if (receipt) {
-    const file = { path: part.entry || undefined, bytes: Buffer.from(part.bytes) };
+    const file = { path: part.entry || undefined,
+      bytes: Buffer.from(part.bytes.buffer, part.bytes.byteOffset, part.bytes.byteLength) };
     await seedUploads(api, row.name, receipt, [file]).catch(() => {
       receipt.cacheWarnings = [{ code: "CACHE_SEED_FAILED" }];
     });

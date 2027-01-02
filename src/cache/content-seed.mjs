@@ -30,6 +30,9 @@ export async function seedUploads(api, name, receipt, files) {
             return seedLargeFile(cache, identity, blob, algorithm, signal);
           bytes = Buffer.from(await blob.arrayBuffer());
         }
+        if (bytes.length > cache.limits.streamBytes) return;
+        if (bytes.length > cache.limits.fileBytes)
+          return seedLargeFile(cache, identity, new Blob([bytes]), algorithm, signal);
         const git = createHash(algorithm).update("blob " + bytes.length + "\0").update(bytes).digest("hex");
         await cache.publish(identity, bytes, '"' + git + '"', { signal });
       }, { signal });

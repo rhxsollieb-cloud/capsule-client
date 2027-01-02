@@ -52,6 +52,7 @@ export function transaction(home, operation, write = true) {
         CREATE TABLE IF NOT EXISTS work_parts (
           id TEXT, pos INTEGER, entry TEXT NOT NULL, bytes BLOB,
           baseline TEXT, before_head TEXT, event TEXT, actual TEXT, result_token TEXT,
+          retain INTEGER NOT NULL DEFAULT 1,
           PRIMARY KEY(id,pos)
         );
         CREATE TABLE IF NOT EXISTS work_deps (id TEXT, needs TEXT, PRIMARY KEY(id,needs));
@@ -64,6 +65,9 @@ export function transaction(home, operation, write = true) {
       throw issue("WORK_VERSION", "工作副本格式不兼容，请使用匹配的客户端");
     db.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");
     try {
+      // Upgrade under the writer lock. Previously queued originals stay pinned.
+      if (write && !db.prepare("SELECT 1 FROM pragma_table_info('work_parts') WHERE name='retain'").get())
+        db.exec("ALTER TABLE work_parts ADD COLUMN retain INTEGER NOT NULL DEFAULT 1");
       const result = operation(db);
       if (result?.then) throw new TypeError("工作副本事务必须同步完成");
       db.exec("COMMIT");
