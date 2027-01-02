@@ -38,6 +38,7 @@ export async function capsuleCommand(api, { command, positional, values }, conte
         positional.length === 2 ? undefined : entryPath(positional[1]),
         positional.at(-1),
         values.token,
+        ...(context?.cacheUpload === false ? [{ cache: false }] : []),
       );
     case "remove-entry":
       return api.json(

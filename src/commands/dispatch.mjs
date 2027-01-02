@@ -136,6 +136,6 @@ async function nativeDispatch(args, api, context) {
     args = { ...args, values: Object.fromEntries(Object.entries(args.values).filter(([key]) => key !== "lease")) };
   }
   const result = await handlers[commandDefinition(args.command).handler](api, args, context);
-  await refreshAfterWrite(reader, args, result, context?.stderr);
+  await refreshAfterWrite(reader, args, result, context?.stderr, context?.cacheUpload);
   return result;
 }

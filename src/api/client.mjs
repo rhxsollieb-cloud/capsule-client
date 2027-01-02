@@ -101,7 +101,7 @@ export class ApiClient {
     });
     return jsonPayload(response, !["GET", "HEAD"].includes(method), (value) => this.redact(value));
   }
-  async upload(name, entry, file, token) {
+  async upload(name, entry, file, token, { cache = true } = {}) {
     const info = await stat(file, { bigint: true });
     if (!info.isFile()) throw new Error("上传来源必须是普通文件");
     const source = createReadStream(file);
@@ -118,7 +118,7 @@ export class ApiClient {
         signal: AbortSignal.timeout(30 * 60 * 1000),
       });
       const saved = await jsonPayload(response, true, (value) => this.redact(value));
-      await seedUploads(this, name, saved, [{ path: entry, file, signature: fingerprint(info) }]);
+      if (cache) await seedUploads(this, name, saved, [{ path: entry, file, signature: fingerprint(info) }]);
       return saved;
     } finally {
       source.destroy();

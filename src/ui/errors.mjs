@@ -1,3 +1,5 @@
+import { readRequestBody } from "../system/request-body.mjs";
+
 export function uiError(message, status = 400) {
   return Object.assign(new Error(message), { status });
 }
@@ -17,18 +19,9 @@ export function json(response, status, value) {
 export async function requestJson(request) {
   if (!request.headers["content-type"]?.startsWith("application/json"))
     throw uiError("操作请求需要JSON", 415);
-  const chunks = [];
-  let size = 0;
-  for await (const chunk of request.iterator({ destroyOnReturn: false })) {
-    size += chunk.length;
-    if (size > 1024 * 1024) {
-      request.resume();
-      throw uiError("请求超过1MiB", 413);
-    }
-    chunks.push(chunk);
-  }
+  const bytes = await readRequestBody(request, 1024 * 1024);
   try {
-    const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    const value = JSON.parse(bytes.toString("utf8"));
     if (!value || typeof value !== "object" || Array.isArray(value))
       throw uiError("操作请求需要JSON对象");
     return value;

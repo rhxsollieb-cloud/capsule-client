@@ -4,11 +4,11 @@ import { localRange } from "../cache/content-range.mjs";
 import { assertContentVersion, revalidatedContent } from "../cache/content.mjs";
 
 // Range and browser validators go directly to the authority, without a full-file prefetch.
-export async function readOriginal(api, request, { name, entry, expectedToken, signal }) {
+export async function readOriginal(api, request, { name, entry, expectedToken, signal, cache = true }) {
   const conditionals = Object.fromEntries(["range", "if-range", "if-match", "if-none-match"]
     .filter((header) => request.headers[header] !== undefined).map((header) => [header, request.headers[header]]));
   const config = api.outer?.config ?? api.config;
-  if (request.method === "GET" && conditionals.range && Object.keys(conditionals).length === 1 && config?.home) {
+  if (cache && request.method === "GET" && conditionals.range && Object.keys(conditionals).length === 1 && config?.home) {
     const cache = new ContentCache(config);
     const identity = cache.identity(name, entry, api.scope);
     const hit = await rangeCandidate(cache, identity, { signal });
@@ -22,7 +22,7 @@ export async function readOriginal(api, request, { name, entry, expectedToken, s
       }
     }
   }
-  const source = request.method === "HEAD" || Object.keys(conditionals).length
+  const source = !cache || request.method === "HEAD" || Object.keys(conditionals).length
     ? await api.response(api.path(name, "content", { entry }), {
       method: request.method, headers: conditionals, signal,
     }, { allowNotModified: Boolean(request.headers["if-none-match"]) })

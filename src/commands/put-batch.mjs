@@ -1,9 +1,9 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { access, readFile, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { seedUploads } from "../cache/content-seed.mjs";
-import { leasedApi, leaseOperation } from "../operations/leases.mjs";
+import { leasedApi, contentLease } from "../operations/leases.mjs";
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { assertWindowsEntries } from "../system/windowsPaths.mjs";
 import { readJsonInput } from "./input.mjs";
@@ -102,19 +102,11 @@ export async function putBatchCommand(api, { positional, values }, context) {
     throw new Error("服务端或胶囊不支持单次提交，或清单超出 1 MiB 请求上限");
   if (values["dry-run"]) return previewBatch(name, state.token, Boolean(values.atomic), entries);
 
-  const id = randomUUID();
-  const own = !api.leaseProof;
-  const lease = own ? (await leaseOperation(api, "lease-acquire", { name, id, scope: "content" })).lease.token : api.leaseProof;
+  const { lease, verify, close } = await contentLease(api, name);
   const writer = leasedApi(api, lease);
-  const credentials = { name, id, lease };
   const diagnose = error => machineError(error, { token: api.config?.token, leaseToken: lease }).error;
   const items = [], cacheWarnings = [];
-  let token = values.token, renewing, renewError, failure, releaseError;
-  const timer = own && setInterval(() => {
-    if (!renewing && !renewError)
-      renewing = leaseOperation(api, "lease-renew", credentials).catch(error => { renewError = error; })
-        .finally(() => { renewing = undefined; });
-  }, 5000);
+  let token = values.token, failure, releaseError;
   try {
     if (values.atomic) {
       const result = await atomicWrite(writer, state, name, entries);
@@ -122,7 +114,7 @@ export async function putBatchCommand(api, { positional, values }, context) {
       if (result.cacheWarnings) cacheWarnings.push(...result.cacheWarnings);
       for (const row of entries) items.push({ path: row.remote, commit: result.commit, eventId: result.eventId });
     } else for (const row of entries) {
-      if (renewError) throw renewError;
+      verify();
       const receipt = await writer.upload(name, row.remote, row.local, token);
       if (!receipt?.token || !receipt.commit)
         throw Object.assign(new Error("上传已返回但缺少版本回执，请核对该文件"), { uncertain: true, eventId: receipt?.eventId });
@@ -133,12 +125,8 @@ export async function putBatchCommand(api, { positional, values }, context) {
   } catch (error) {
     failure = diagnose(error);
   } finally {
-    if (own) {
-      clearInterval(timer);
-      await renewing;
-      try { await leaseOperation(api, "lease-release", credentials); }
-      catch (error) { releaseError = diagnose(error); }
-    }
+    try { await close(); }
+    catch (error) { releaseError = diagnose(error); }
   }
   return { ...mode, name, token, total: entries.length, items,
     ...(cacheWarnings.length ? { cacheWarnings } : {}),

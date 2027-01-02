@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { capsuleName } from "../system/paths.mjs";
 
 export const leaseScopes = ["content", "details", "database", "office"];
@@ -29,4 +30,28 @@ export async function leaseOperation(api, operation, input) {
   const headers = input.lease ? { "X-Capsule-Lease": leaseProof(input.lease) } : {};
   if (operation === "lease-renew" && !input.lease) throw invalid("续租需要原编辑占用凭证");
   return leasedApi(api, input.lease).json(path, operation === "lease-renew" ? "PATCH" : "DELETE", { id: input.id }, headers);
+}
+
+// Borrowed leases stay with their owner. Renewals cannot overlap a release.
+export async function contentLease(api, name) {
+  if (api.leaseProof) return { lease: api.leaseProof, verify() {}, async close() {} };
+  const id = randomUUID();
+  const result = await leaseOperation(api, "lease-acquire", { name, id, scope: "content" });
+  const lease = leaseProof(result.lease?.token);
+  const credentials = { name, id, lease };
+  let pending, lost;
+  const timer = setInterval(() => {
+    if (!pending && !lost)
+      pending = leaseOperation(api, "lease-renew", credentials).catch(error => { lost = error; })
+        .finally(() => { pending = undefined; });
+  }, 5000);
+  return {
+    lease,
+    verify() { if (lost) throw lost; },
+    async close() {
+      clearInterval(timer);
+      await pending;
+      await leaseOperation(api, "lease-release", credentials);
+    },
+  };
 }

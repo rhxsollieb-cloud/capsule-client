@@ -15,7 +15,7 @@ function account(api) {
   return createHash("sha256").update(JSON.stringify([serverUrl, home, token, api.scope?.incarnation])).digest("hex");
 }
 
-export function createContentSession({ scope, incarnation } = {}, changed = () => {}) {
+export function createContentSession({ scope, incarnation } = {}, changed = () => {}, guard) {
   const pages = previewPages();
   let owner, bundle, generation = 0, memory = {};
 
@@ -27,6 +27,7 @@ export function createContentSession({ scope, incarnation } = {}, changed = () =
 
   function connect(signal, operation, listing = false) {
     return withSkillApi(process.env, { scope, incarnation, signal }, async api => {
+      guard?.(api);
       incarnation ??= api.scope?.incarnation;
       if (incarnation !== api.scope?.incarnation) throw stale();
       const current = account(api);
@@ -159,7 +160,7 @@ export function createContentSession({ scope, incarnation } = {}, changed = () =
     list: (options, reuse) => list(directoryPage, options, reuse),
     search: (options, reuse) => list(searchPage, options, reuse),
     resolve: (name, { commit, signal }) => connect(signal, api => pages.resolve(api, name, { commit, signal, allowSingle: true })),
-    invalidate, withPreview, useSource, stat, withGrant,
+    connect, invalidate, withPreview, useSource, stat, withGrant,
   };
 }
 

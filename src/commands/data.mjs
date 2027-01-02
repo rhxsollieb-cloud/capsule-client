@@ -1,6 +1,7 @@
 import { capsuleName, entryPath } from "../system/paths.mjs";
 import { readJsonInput, readTextInput } from "./input.mjs";
 import { revalidatedContent } from "../cache/content.mjs";
+import { queryCapsule } from "../operations/query.mjs";
 
 function parameters(value) {
   if (value === undefined) return undefined;
@@ -13,24 +14,6 @@ function parameters(value) {
   if (result === null || typeof result !== "object")
     throw new Error("--params 需为 JSON 数组或参数对象");
   return result;
-}
-
-function queryInput(values) {
-  if (values.sql !== undefined) {
-    const bindings = parameters(values.params);
-    return {
-      sql: values.sql,
-      ...(bindings === undefined ? {} : { parameters: bindings }),
-      ...(values.limit === undefined ? {} : { limit: values.limit }),
-      ...(values.offset === undefined ? {} : { offset: values.offset }),
-    };
-  }
-  return {
-    ...(values.text === undefined ? {} : { text: values.text }),
-    ...(values.entry === undefined ? {} : { entry: entryPath(values.entry) }),
-    ...(values.limit === undefined ? {} : { limit: values.limit }),
-    ...(values.offset === undefined ? {} : { offset: values.offset }),
-  };
 }
 
 async function writeInput(values, context) {
@@ -65,6 +48,7 @@ export async function dataCommand(api, { command, positional, values }, context)
     });
     return { name, entry, ...result };
   }
-  const input = command === "query" ? queryInput(values) : await writeInput(values, context);
+  if (command === "query") return queryCapsule(api, name, { ...values, params: parameters(values.params) });
+  const input = await writeInput(values, context);
   return api.json(api.path(name, command), "POST", input);
 }

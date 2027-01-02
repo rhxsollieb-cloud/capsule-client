@@ -1,3 +1,4 @@
+import { markWorkChanged } from "../storage/work-access.mjs";
 import { refreshExisting } from "../cache/refresh.mjs";
 import { detailsEntry } from "../operations/content.mjs";
 import { machineError } from "./output.mjs";
@@ -74,7 +75,7 @@ function* changedCapsules({ command, positional, values }, result) {
   }
 }
 
-export async function refreshAfterWrite(api, args, result, stderr) {
+export async function refreshAfterWrite(api, args, result, stderr, cacheUpload = true) {
   if (!api?.config?.home) return;
   const warnings = [];
   const warn = (name, target, error) => {
@@ -83,6 +84,11 @@ export async function refreshAfterWrite(api, args, result, stderr) {
   };
   try {
     for (const change of changedCapsules(args, result)) {
+      try { await markWorkChanged(api, change); }
+      catch (error) { warn(change.name, "工作版本", error); }
+      // Never refill a sensitive upload through a pre-existing checkout or
+      // original. Readers still use the normal online revalidation rules.
+      if (args.command === "put" && !cacheUpload) continue;
       try {
         await refreshExisting(api, change, (target, error) => warn(change.name, target, error));
       } catch (error) { warn(change.name, "本地缓存", error); }

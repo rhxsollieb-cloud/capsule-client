@@ -1,3 +1,4 @@
+import { skillOperations } from "./operations.mjs";
 import { skillWork } from "./work.mjs";
 import { boundedBytes } from "../cache/content.mjs";
 import { contentLimits } from "../cache/content-store.mjs";
@@ -9,7 +10,11 @@ import { previewRoutes } from "./preview-routes.mjs";
 // Reuse one client per Skill and scope. The browser receives only relative
 // preview URLs, never a local filename, an API object or an authorization token.
 export function createSkillClient({ scope, incarnation } = {}) {
-  const session = createContentSession({ scope, incarnation }, () => routes.clear());
+  return boundClient({ scope, incarnation });
+}
+
+export function boundClient({ scope, incarnation }, guard) {
+  const session = createContentSession({ scope, incarnation }, () => routes.clear(), guard);
   const routes = previewRoutes(session);
   function checkScope(options) {
     if (options?.scope !== undefined || options?.incarnation !== undefined)
@@ -41,7 +46,8 @@ export function createSkillClient({ scope, incarnation } = {}) {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   }
   return Object.freeze({
-    work: skillWork({ scope, incarnation }),
+    ...skillOperations(session, checkScope),
+    work: skillWork({ scope, incarnation }, session.invalidate, guard),
     list, search, open, readText, withImmutable, invalidate: session.invalidate,
     stat: (name, options) => session.stat(name, checkScope(options)),
     previewUrl: (name, options) => routes.previewUrl(name, checkScope(options)), servePreview: routes.servePreview,

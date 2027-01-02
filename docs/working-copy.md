@@ -38,19 +38,21 @@ import { randomUUID } from "node:crypto";
 const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK);
 const { work } = createSkillClient({ scope: process.env.CAPSULE_SKILL_NAME });
 const target = { name: "画布", project: "画布" };
-const current = await work.read({ ...target, entry: "document.json" });
-const doc = JSON.parse(current.bytes);
+const current = await work.readJSON({ ...target, entry: "document.json" });
+const doc = current.value;
 doc.layers[0].x = 120;
-const saved = await work.submit({
+const saved = await work.submitManifest({
   ...target, revision: current.revision, requestId: randomUUID(),
-  changes: [{ entry: "document.json", text: JSON.stringify(doc) }],
+  manifest: { entry: "document.json", text: JSON.stringify(doc) },
   mergeKey: "move/" + doc.layers[0].id
 });
 const progress = await work.status({ id: saved.id });
 const official = await work.wait({ id: saved.id, timeoutMs: 30000 });
 ```
 
-外层库使用 `createSkillClient()`。内部库的 scope 和可选 incarnation 在构造时固定，不能由浏览器逐次传入。已有的 `openSkill()` 会话也提供 `.work`。旧客户端上先检测 `client.work`，缺失时才走原有在线流程。进入新路径后即使超时也禁止改走旧写入。
+外层库使用 `createSkillClient()`。内部库的 scope 和可选 incarnation 在构造时固定，不能由浏览器逐次传入。需要内外库协同时使用 `openSkillWorkspace()`。已有的 `openSkill()` 会话也提供 `.work`。JS SDK 的 `work.readJSON` 和 `work.submitManifest` 复用下表的读取和提交机制，详见[共享工作区与原生操作](skill-sdk.md#共享工作区与原生操作)。普通原件仍可使用 `work.read` 和 `work.submit`。
+
+新接入的 Skill 缺少所需 SDK 能力时提示升级客户端。已有调用方可以沿用公开接口。每个编辑流程只选择一条写入路径，超时后保留工作项编号并查询状态，禁止换入口重发。
 
 本地同源桥接沿用 `POST /ui/action` 的会话头、Host 和 Origin 校验。请求为 `{action:"work", operation:"read", input:{name,entry}}`，内部库另带顶层 `scope` 和 `incarnation`。仅桌面宿主可用 `{action:"work-overview",limit,offset,opened:true}` 汇总跨库待办和最近 20 个已读原件。浏览器与 CLI 返回无 NUL 的 UTF-8 文本或 base64，SDK 返回 Buffer。CLI 文件和回环请求上限 1 MiB，较大的写入直接用 SDK。较长 CLI 输出可用 `--out` 保存完整 JSON。
 

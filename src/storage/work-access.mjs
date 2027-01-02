@@ -53,3 +53,17 @@ export async function expireGrant(api, path, status) {
     }
   });
 }
+
+// An online write outside work changed the remote baseline. Recheck on the
+// next read, keeping queued changes, offline authorization and archives intact.
+export async function markWorkChanged(api, { name, retired }) {
+  const config = (api.outer ?? api).config;
+  if (!name || !hasWorkStore(config.home)) return;
+  await withClientDatabase(config.home, db => {
+    const auth = grantKey(config);
+    const host = api.scope?.name ?? "";
+    db.prepare("UPDATE work_spaces SET checked=0,expires=CASE WHEN ? THEN 0 ELSE expires END WHERE auth=? AND host=? AND incarnation=? AND name=?")
+      .run(+!!retired, auth, host, api.scope?.incarnation ?? "", name);
+    if (host) db.prepare("DELETE FROM work_directories WHERE auth=? AND host=?").run(auth, host);
+  });
+}

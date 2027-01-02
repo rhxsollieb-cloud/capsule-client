@@ -19,6 +19,7 @@ import { boundedResult, machineError, prepareOutput, printResult } from "./comma
 export { dispatch };
 export { atomicBatchFits } from "./commands/put-batch.mjs";
 export { readSkillContent, statSkillCapsule } from "./skills/remote.mjs";
+export { openSkillWorkspace } from "./skills/workspace-client.mjs";
 export { createSkillClient } from "./skills/client.mjs";
 export { readSkillDirectory, whereSkillCapsule, searchSkillCapsules } from "./skills/directory.mjs";
 export { createSkillPreviewSession } from "./skills/previews.mjs";

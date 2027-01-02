@@ -2,9 +2,9 @@
 
 用 `capsule guide skill-sdk --raw` 或 `capsule --remote guide skill-sdk --raw` 查看本页。未安装短命令时，在客户端目录将 `capsule` 换成 `node src/cli.mjs`。本页随客户端分发，离线也能查询。
 
-开发新的 JS Skill 时，使用 `const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK)`，再创建 `const capsule = createSkillClient()`。同一窗口沿用一个实例。用 `capsule.list("/")` 查目录、`capsule.readText(name)` 读文字、`capsule.open(name)` 读字节。详见[统一内容接口](#统一内容接口)，命令行可用 `capsule guide skill-sdk --limit 150 --raw`。
+开发新的 JS Skill 时，使用 `const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK)`，再创建 `const capsule = createSkillClient()`。同一窗口沿用一个实例。用 `capsule.list("/")` 查目录、`capsule.readText(name)` 读文字、`capsule.open(name)` 读字节。内外库协作使用 `openSkillWorkspace`，详见[共享工作区与原生操作](#共享工作区与原生操作)和[统一内容接口](#统一内容接口)，命令行可用 `capsule guide skill-sdk --limit 200 --raw`。
 
-编辑已有内容时用 `createSkillClient({ scope }).work` 读取、提交并跟踪工作版本。完整调用、合并键、附件顺序和旧版兼容见[共享工作副本](working-copy.md)。固定引用仍用已确认的 commit。
+编辑已有内容时用 `createSkillClient({ scope }).work` 读取、提交并跟踪工作版本。完整调用、合并键、附件顺序和升级说明见[共享工作副本](working-copy.md)。固定引用仍用已确认的 commit。
 
 ## 查看远程工作区
 
@@ -54,6 +54,49 @@ const project = await readSkillContent("Print Seed 共享工作区", "assets/cat
 
 用两个账号分别读取同一测试资源，检查首次下载、再次读取的 `cacheHit`、版本变化和撤权结果。用两个工程、不同 `--actor` 验证独立修改可并行，同一对象的旧版本被拒绝。本机缓存损坏应重新下载，不能改变远程原件。
 
+## 共享工作区与原生操作
+
+Skill 同时使用内部库与外层数据时，从 `CAPSULE_SKILL_SDK` 导入 `openSkillWorkspace`。每个运行会话创建一次并注入各业务服务。复用同一套公共接口，无需再导入客户端私有模块、派生新的 CLI 子进程或解析标准输出。
+
+```js
+const { openSkillWorkspace } = await import(process.env.CAPSULE_SKILL_SDK);
+const { root, local, work } = await openSkillWorkspace();
+const mounts = await local.where("工程", { limit: 30, offset: 0 });
+const files = await local.entries("工程", { directory: "assets", limit: 30 });
+const state = await work.readJSON({ name: "工程", entry: "assets/doc.json" });
+state.value.title = "新标题";
+const saved = await work.submitManifest({
+  name: "工程", revision: state.revision,
+  manifest: { entry: "assets/doc.json", text: JSON.stringify(state.value) },
+});
+const confirmed = await work.wait({ id: saved.id });
+```
+
+- `root` 访问外层库，`local` 固定宿主及内部库身份，`work` 等于 `local.work`。可给入口传入 `{scope, incarnation}`。账号、连接或内部库变化时重新打开工作区。可用同一工作区的 `createReader()` 隔离可选外层预览的失败与取消。内部启动的 Skill 不能通过在线命令切换库。
+- 原有 `createSkillClient`、`openSkill` 和独立内容接口继续可用。下列能力在 `createSkillClient` 和工作区客户端上提供。`openSkill()` 会话共用同一套 `.work` 接口。旧版宿主缺少必要功能时，应提示升级并在操作前停止。
+- `entries(name,{directory,limit,offset,signal})` 读取原生目录，空字符串表示根层，省略 directory 为平铺。逐页核对 commit。`where(name,{limit,offset,signal})` 读取挂载位置。位置变化与正文提交独立。
+- `withContent(name,{entry,expectedToken,range,signal,cacheStream,onProgress,localFile},consume)` 对应原有流式读取。只在回调中消费 Response，完整下载可用第二参数的缓存统计和 copyTo。Range 只读单段。正式交付先核对在线版本、权限和同步状态。
+- `activity.me()` 返回 principal。`activity.read({name,clientId})` 查询协作，心跳用 `activity.heartbeat({name,clientId,sessionId,scope:"content",entry,dirty})`，结束用 `activity.release({name,clientId,sessionId})`。两种 ID 使用不同的 UUID。心跳只表示活动。
+- `withLease(name,async (lease,verify) => …)` 管理在线内容操作的取租、续租和释放。每次写前调用 verify，给同一目标提交独立的 `--lease` 参数及原版本 token。凭据留在进程内。
+- `execute(argv,{input})` 用独立字符串数组调用固定库的原生内容、版本和位置操作。支持 read、details、entries、where、history、event、events、position、get、create、import、import-batch、mount、move、unmount、rename、update、write、write-details、put、put-batch、remove-entry、revert 和 copy。参数遵循 CLI，标准输入用 input 传入，返回完整对象，检查批量回执和 exitCode。不要接受浏览器提供的任意 argv。结果未知先查事件。写入后失效当前目录会话，并提示已打开的工作副本重验基线。其他会话需要立即看到最新结果时用 fresh。
+- `work.readJSON` 每次先核对工作副本。用 since 省略未变化的正文，用 revision 拒绝基线变化。相同名称、工程、原生路径和工作版本的 JSON 在当前客户端内复用，每次返回独立对象。最多 32 份，按原始 JSON 字节和键计量，合计最多 8 MiB。业务结构校验由 Skill 负责。
+- `work.submitManifest` 使用原有工作队列，支持 attachments 数组和最后提交的 manifest，单项沿用 work.submit 的变更格式。附件与清单按序确认，不能假设多文件是单个服务端事务。编辑态的 id 可能指向阻塞队首。交付应等待实际提交返回的 id 并核对确认版本，不能将某次队首回执套到后续内容。
+
+### 受限数据与本机窗口
+
+- `root.access(name)` 通过管理员接口只读核对外层 Cap 的权限，不能修改权限。权限修订和内容版本各自独立。受限数据每次访问都要同时检查当前策略和读取权限，内容提交未变也需要复核。
+- `client.query(name, { sql, params, limit, offset, signal })` 通过只读接口执行参数化查询。params 为数组或对象。文本查询改传 `{ text, entry, limit, offset, signal }`。按页取 1–100 项，跨页核对同一提交。不得转发浏览器任意 SQL。
+- 敏感原件使用 `client.withContent(name, { entry, expectedToken, cacheStream: false }, consume)`。显式关闭缓存时，整件和单段 Range 都直接向服务端核权读取，跳过原件缓存。单文件上传可用 `client.execute(["put", name, entry, file, "--token", token], { cache: false })`，不留上传候选或主动回填 Git 与原件缓存。工作副本仍会重新核验基线。上述选项不清除既有文件。私有临时文件由调用方限权创建，用后清理。
+- `await workspace.startUI()` 由已登记的远程 Skill 命令连接自己的本机窗口，返回 `{ url, commit }`。宿主核对登录、当前名称、状态目录及运行提交，不接受其他 Skill 名称。若页面滞后，先保存草稿再更新。独立状态目录不能借用原窗口。
+
+## 工作台请求与 Markdown
+
+从 `CAPSULE_SKILL_SDK` 导入以下函数，无需构造工作区。请求必须先通过工作台的会话、同源及权限检查。
+
+- `await readRequestBody(request, limit)` 读取 Node.js 的 IncomingMessage，返回 Buffer。按业务指定正整数字节上限，实际流量超限时排空请求并抛出带有 status 413 和 code BODY_TOO_LARGE 的错误。接入方仍需检查内容类型、表单和附件规则。
+- `createMarkdownParser()` 每次返回独立的 markdown-it 解析器，关闭原始 HTML，最大嵌套深度为 32。按页面设置附件渲染规则并限制外部资源。不要用客户端 CLI 路径定位依赖包。
+- `loadHostDependency(name)` 仅允许按固定包名加载客户端的 `xlsx`、`yauzl` 或 `playwright`。这些包由客户端声明为运行依赖，安装时可省略开发依赖。缺失时返回错误码 HOST_DEPENDENCY_UNAVAILABLE，不自动安装或启动浏览器。其他依赖仍按 Skill 声明独立管理。
+
 ## 统一内容接口
 
 `CAPSULE_SKILL_SDK` 和 `CAPSULE_CLIENT_CLI` 均导出 `createSkillClient({scope, incarnation})`。省略参数时访问外层库。内部库按宿主及身份分别创建实例。已有 `openSkill` 的命令执行与协作接口保持不变。
@@ -61,7 +104,7 @@ const project = await readSkillContent("Print Seed 共享工作区", "assets/cat
 ```js
 const { createSkillClient } = await import(process.env.CAPSULE_SKILL_SDK);
 const capsule = createSkillClient();
-const page = await capsule.list("/品牌图文工作流/品牌素材库", { limit: 50 });
+const page = await capsule.list("/产品素材", { limit: 50 });
 const text = await capsule.readText("产品说明.md");
 const bytes = await capsule.open("产品说明.md", { entry: "assets/封面.jpg" });
 ```

@@ -49,6 +49,7 @@
     "markdown-it": "15.0.3",
     "mermaid": "11.17.2",
     "parse5": "8.0.0",
+    "playwright": "1.65.1",
     "saxes": "6.0.0",
     "tabulator-tables": "6.7.1",
     "xlsx": "file:vendor/xlsx-0.20.3.tgz",
